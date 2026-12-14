@@ -4213,14 +4213,14 @@ def _bytes(path, fresh=False):
     for _ in range(2):
         stamp = _signature(path)
         saved = _snapshots.get(key)
-        if not fresh and saved and saved[0] == stamp:
+        if not fresh and saved and saved[0] == stamp and time.monotonic()-saved[2] < 3:
             return saved[1]
         with open(path, 'rb') as f:
             data = f.read()
         if _signature(path) == stamp:
             if len(_snapshots) >= 16:
                 _snapshots.clear()
-            _snapshots[key] = (stamp, data)
+            _snapshots[key] = (stamp, data, time.monotonic())
             return data
     raise OSError('文件正在变化，请稍后再试：' + str(path))
 
@@ -4467,7 +4467,8 @@ def _apply_launch_option(raw,lang):
         return raw,'',str(e)
 
 
-def _current_path():
+def _current_path(*, fresh=True):
+    """写入前强制重读登录信息，只有周期性状态刷新可短暂使用缓存。"""
     paths=_original_paths()
     if not paths:
         return ''
@@ -4478,7 +4479,7 @@ def _current_path():
             return paths[0]
         raise ValueError('无法确认最近登录的 Steam 账号，请登录后正常退出 Steam 再试。')
     records={}
-    for stack,key,m in _vdf(_decode(_bytes(users))):
+    for stack,key,m in _vdf(_decode(_bytes(users,fresh=fresh))):
         if len(stack)==2 and stack[0]=='users' and stack[1].isdigit() and key in ('mostrecent','timestamp'):
             records.setdefault(stack[1],{})[key]=m[0].strip('"')
     recent=[k for k,v in records.items() if v.get('mostrecent')=='1']
@@ -4504,7 +4505,7 @@ def find_steam_localconfig():
 
 def _read_pinned_languages_detailed():
     try:
-        path=_current_path()
+        path=_current_path(fresh=False)
         if not path:
             return set(),True
         data=_bytes(path)
@@ -6523,8 +6524,12 @@ def regression():
             login=os.path.join(d,'config','loginusers.vdf')
             write(login,b'"users" {"76561197960265729" {"Timestamp" "23"} "76561197960265730" {"Timestamp" "21"}}')
             check('latest login',_current_path()==vdf)
+            # 同长度且修改时间相同的登录文件也必须重新判断写入目标。
+            stamp=os.stat(login)
             write(login,b'"users" {"76561197960265729" {"Timestamp" "23"} "76561197960265730" {"MostRecent" "1"}}')
+            os.utime(login,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
             check('most recent',_current_path()==extra)
+            check('write target after login change',_steam_change('english')[0]==extra)
     finally:
         g.update(saved)
         _snapshots.clear()
