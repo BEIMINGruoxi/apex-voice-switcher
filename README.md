@@ -101,7 +101,7 @@ python -m PyInstaller "Apex语音切换器.spec" --noconfirm
 
 ## 作者与使用范围
 
-北冥若曦（蝶梦影） · [反馈邮箱](mailto:beimingruoxi@foxmail.com) · [小黑盒上手文稿](docs/小黑盒发布_上手文档.md) · [程序内使用指南截图](docs/quick-guide.png)
+北冥若曦（蝶梦影） · [反馈邮箱](mailto:beimingruoxi@foxmail.com) · [程序内使用指南截图](docs/quick-guide.png)
 
 本项目为非官方社区工具，与 Electronic Arts、Respawn Entertainment 无隶属或合作关系。工具会修改本地配置和 Steam 启动项，恢复语音包时会复制文件到游戏目录。游戏更新可能影响兼容性，使用前请保留备份。作者不提供适用性或账号安全保证。
 
