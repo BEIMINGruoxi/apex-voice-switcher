@@ -6,7 +6,7 @@ a = Analysis(
     ['apex_voice_switcher.py'],
     pathex=[],
     binaries=[],
-    datas=[(os.path.join(SPECPATH, 'samples', '*.wav'), 'samples')],
+    datas=[],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

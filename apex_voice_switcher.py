@@ -3706,7 +3706,7 @@ def verify_anti_fake():
 
 APP_TITLE = "Apex 语音切换器"
 APP_NAME = "ApexVoiceSwitcher"
-APP_VERSION = "1.13.0"
+APP_VERSION = "1.14.0"
 FEEDBACK_EMAIL = "beimingruoxi@foxmail.com"   # 反馈邮箱：使用问题与建议
 STEAM_APPID = "1172470"
 
@@ -5287,123 +5287,76 @@ class RoundedFrame(tk.Frame):
 
 # ---------------------------------------------------------------- GUI
 
-def _mci(command):
-    text=ctypes.create_unicode_buffer(512)
-    api=ctypes.windll.winmm
-    code=api.mciSendStringW(command,text,len(text),None)
-    if code:
-        api.mciGetErrorStringW(code,text,len(text))
-        raise OSError(text.value or '音频设备不可用')
-    return text.value
+_MUTED='#63636c'
+_INK='#1d1d20'
+_LINK='#0065cc'
+_TINT='#e6f1ff'
+_PANEL='#f2f3f7'
 
-class _Player:
-    def __init__(self,app):
-        self.app=app
-        self.root=app.root
-        self.paths={}
-        self.path=os.path.join(os.path.dirname(CONFIG_PATH),'preview.json')
-        self.after_id=None
-        self.playing=False
-        self.popup=tk.Menu(self.root,tearoff=False)
-        try:
-            data=json.loads(_decode(_bytes(self.path)))
-            self.paths={k:v for k,v in data.items() if k in LANG_NAMES and isinstance(v,str)}
-        except (OSError,ValueError,AttributeError):
-            pass
-        self.button=RoundedButton(app.btn_switch.master,text='语音试听',scale=app.scale,command=self.toggle)
-        self.button._colors=dict(self.button._colors,bg='#e8f2ff',fg='#0067ce',hover='#dcecff',press='#c9e1ff')
-        self.button._draw()
-        self.button.bind('<Button-3>',self.menu)
-        self.button.bind('<Shift-F10>',self.menu)
-        app.tree.bind('<<TreeviewSelect>>',self.selected,add='+')
-        self.root.bind('<Escape>',lambda e:self.stop(),add='+')
-        self.root.bind('<Destroy>',self.destroy,add='+')
-        self.selected()
-    def destroy(self,e):
-        if e.widget is self.root:
-            self.stop(False)
-    def language(self):
-        sel=self.app.tree.selection()
-        return sel[0] if sel and sel[0] in LANG_NAMES else None
-    def selected(self,e=None):
-        self.stop()
-        self.button.configure(state='normal' if self.language() else 'disabled')
-    def menu(self,e):
-        lang=self.language()
-        if not lang:
+def _label(parent,text='',size=10,color=_INK,bold=False,**kw):
+    bg=kw.pop('bg',parent.cget('background'))
+    return tk.Label(parent,text=text,fg=color,bg=bg,font=(FONT_FAMILY,size,'bold' if bold else 'normal'),
+                    borderwidth=0,highlightthickness=0,padx=0,pady=0,**kw)
+
+def _tint(button):
+    button._colors=dict(button._colors,bg=_TINT,hover='#d6eaff',press='#c8e2ff',fg=_LINK)
+    button._draw()
+    return button
+
+class _HelpButton(RoundedButton):
+    def _draw(self):
+        super()._draw()
+        q=lambda x:round(self.scale*x)
+        w,h=self.winfo_width(),self.winfo_height()
+        if w<=1 or h<=1:
             return
-        m=self.popup
-        m.delete(0,'end')
-        m.add_command(label='为'+lang_display(lang)+'选择本地录音…',command=lambda:self.choose(lang))
-        m.add_command(label='恢复合成示例',state='normal' if lang in self.paths else 'disabled',command=lambda:self.set_path(lang,None))
-        try:
-            m.tk_popup(self.button.winfo_rootx(),self.button.winfo_rooty()+self.button.winfo_height())
-        finally:
-            m.grab_release()
-        return 'break'
-    def choose(self,lang):
-        self.stop()
-        path=filedialog.askopenfilename(parent=self.root,title='选择本地试听录音',filetypes=[('音频','*.wav')])
-        if path:
-            self.set_path(lang,path)
-    def set_path(self,lang,path):
-        self.stop()
-        cfg=dict(self.paths)
-        if path:
-            cfg[lang]=path
-        else:
-            cfg.pop(lang,None)
-        try:
-            new=json.dumps(cfg,ensure_ascii=False,indent=2).encode()
-            old=_bytes(self.path,True) if os.path.isfile(self.path) else None
-            if new!=old:
-                _replace(self.path,new,old)
-            self.paths=cfg
-            self.toggle()
-        except OSError as e:
-            messagebox.showwarning(APP_TITLE,str(e),parent=self.root)
-    def stop(self,paint=True):
-        if self.after_id:
-            self.root.after_cancel(self.after_id)
-            self.after_id=None
-        if self.playing:
-            self.playing=False
-            try:
-                _mci('close avsPreview')
-            except OSError:
-                pass
-            if paint:
-                self.button._text='语音试听'
-                self.button._draw()
-    def toggle(self):
-        if self.playing:
-            self.stop()
-            return
-        lang=self.language()
-        if not lang:
-            return
-        custom=self.paths.get(lang)
-        path=os.path.normpath(custom or os.path.join(getattr(sys,"_MEIPASS",SCRIPT_DIR),'samples',lang+'.wav'))
-        try:
-            ext=os.path.splitext(path)[1].lower()
-            if ext != '.wav' or '"' in path or not os.path.isfile(path):
-                raise OSError('找不到试听文件，请右键「语音试听」重新选择。')
-            kind='waveaudio'
-            _mci('open "'+path+'" type '+kind+' alias avsPreview')
-            self.playing=True
-            ms=max(1,min(15000,int(_mci('status avsPreview length'))))
-            _mci('play avsPreview from 0 to '+str(ms))
-            self.button._text='停止试听'
-            self.button._draw()
-            self.after_id=self.root.after(ms+80,self.stop)
-            self.app._log('试听 · '+lang_display(lang)+('  /  本地录音' if custom else '  /  合成示例，非游戏原声'))
-        except (ValueError,OSError) as e:
-            self.stop()
-            messagebox.showwarning(APP_TITLE,'试听失败：'+str(e),parent=self.root)
+        y=h//2+int(self._pressed)
+        for obj in self.find_all():
+            if self.type(obj)=='text':
+                self.delete(obj)
+        x=q(18)
+        self.create_oval(x-q(8),y-q(8),x+q(8),y+q(8),fill=_LINK,outline='')
+        self.create_text(x,y,text='?',fill='white',font=(FONT_FAMILY,9,'bold'))
+        self.create_text(q(33),y,anchor='w',text='使用指南',fill=_LINK,font=(FONT_FAMILY,10,'bold'))
+        self.create_text(w-q(13),y,anchor='e',text='F1',fill='#396ba4',font=(FONT_FAMILY,9))
+
+def _icon(parent,kind,scale):
+    # Small vector marks at the actual display resolution.
+    q=lambda x:round(x*scale)
+    bg,fg=[('#e6f1ff','#066aca'),('#eae8ff','#6050c6'),('#e1f6ef','#11795d')][kind]
+    c=tk.Canvas(parent,width=q(26),height=q(26),bg=CARD_BG,highlightthickness=0,bd=0)
+    c.create_polygon(*[q(n) for n in (0,8,0,0,8,0,18,0,26,0,26,8,26,18,26,26,18,26,8,26,0,26,0,18)],
+                     smooth=True,splinesteps=16,fill=bg)
+    def line(*pts):
+        c.create_line(*[q(n) for n in pts],fill=fg,width=max(1,round(1.55*scale)),capstyle='round',joinstyle='round')
+    if kind==0:
+        line(5,18,5,8,10,8,12,10,20,10,20,18,5,18)
+        line(5,12,20,12)
+    elif kind==1:
+        for x,h in [(6,2),(9.5,5),(13,8),(16.5,4),(20,2)]:
+            line(x,13-h,x,13+h)
+    else:
+        for y in (8,13,18):
+            line(6,y,7,y)
+            line(10,y,20,y)
+    return c
+
+def _title(parent,kind,title,scale):
+    row=tk.Frame(parent,bg=CARD_BG)
+    row.pack(fill='x')
+    _icon(row,kind,scale).pack(side='left',padx=(0,round(8*scale)))
+    _label(row,title,12,bold=True).pack(side='left')
+    return row
 
 
 class App:
     def __init__(self, root, scale=1.0):
+        # Preserve enough space for the language list on high-DPI laptop screens.
+        fit=min(scale,max(1.0,min(root.winfo_screenheight()/675,root.winfo_screenwidth()/760)))
+        if fit<scale:
+            apply_tk_scaling(root,fit)
+            setup_styles(fit)
+        scale = fit
         self.root = root
         self.scale = scale
         root.title(APP_TITLE)          # 标题栏不显示作者名（署名移至右下角小字 + exe 属性）
@@ -5424,118 +5377,117 @@ class App:
         self._fit_window()    # 窗口高度贴合内容（日志区随窗口拉伸）
 
     def _fit_window(self):
-        """按内容自适应窗口高度：不再固定 680，避免语言列表区长期留大片空白。"""
-        try:
-            self.root.update_idletasks()
-            w = self.root.winfo_width()
-            if w <= 1:
-                w = min(int(820 * self.scale), int(self.root.winfo_screenwidth() * 0.9))
-            h = max(int(360 * self.scale), min(self.root.winfo_reqheight(),
-                                              int(self.root.winfo_screenheight() * 0.9)))
-            self.root.geometry(f"{int(w)}x{int(h)}")
-            self.root.minsize(min(int(700 * self.scale), int(self.root.winfo_screenwidth() * 0.8)),
-                              int(h * 0.8))
-        except tk.TclError:
-            pass
+        root=self.root
+        root.update_idletasks()
+        s=self.scale
+        sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
+        available=sh-round(88*s)
+        width=min(round(820*s),int(sw*.94))
+        h=min(available,root.winfo_reqheight())
+        root.minsize(min(width,round(670*s)),min(h,root.winfo_reqheight()-round(48*s)))
+        root.geometry(str(width)+'x'+str(h))
 
     # ---- UI 构建 ----
     def _build_ui(self):
-        pad = {"padx": 10, "pady": 5}
-
-        # ──────────────── ① 游戏路径（无标题圆角分区）────────────────
-        self._sections = []
-        sec1 = RoundedFrame(self.root, radius=int(12 * self.scale))
-        self._sections.append(sec1)
-        sec1.pack(fill="x", **pad)
-        card1 = sec1.body
-        self.var_game = tk.StringVar()
-        self.var_cfg = tk.StringVar()
-        self.var_bak = tk.StringVar()
-        for i, (label, var) in enumerate([
-            ("游戏目录", self.var_game), ("profile.cfg", self.var_cfg), ("备份库", self.var_bak),
-        ]):
-            ttk.Label(card1, text=label, width=10, style="Sub.TLabel", anchor="e").grid(
-                row=i, column=0, sticky="e", padx=4, pady=3)
-            ttk.Entry(card1, textvariable=var).grid(row=i, column=1, sticky="we", padx=4)
-            card1.columnconfigure(1, weight=1)
-            RoundedButton(card1, text="浏览", scale=self.scale, padding_x=10,
-                          command=lambda v=var, i=i: self._browse(v, i)).grid(row=i, column=2, padx=4)
-        RoundedButton(card1, text="自动检测 / 刷新", scale=self.scale,
-                      command=self.on_detect_refresh).grid(
-            row=0, column=3, rowspan=2, padx=(8, 2), pady=3, sticky="ns")
-        # 把已检测/已保存的路径填入界面
-        self.var_game.set(self.cfg.get("game_dir", ""))
-        self.var_cfg.set(self.cfg.get("profile_cfg", ""))
-        self.var_bak.set(self.cfg.get("backup_dir", ""))
-
-        # ──────────────── ② 配音语音（无标题圆角分区）────────────────
-        sec2 = RoundedFrame(self.root, radius=int(12 * self.scale))
-        self._sections.append(sec2)
-        sec2.pack(fill="x", **pad)
-        card2 = sec2.body
-
-        # 状态行：左侧「当前配音」，右侧「Steam 启动项状态」（颜色随一致性变化）
-        status_row = ttk.Frame(card2)
-        status_row.pack(fill="x", pady=(0, 6))
-        self.var_current = tk.StringVar(value="当前配音：检测中…")
-        ttk.Label(status_row, textvariable=self.var_current, style="Title.TLabel").pack(side="left")
-        self.var_warn = tk.StringVar(value="")
-        self.lbl_warn = ttk.Label(status_row, textvariable=self.var_warn, foreground=TEXT2)
-        self.lbl_warn.pack(side="right")
-
-        treef = ttk.Frame(card2)
-        treef.pack(fill="both", expand=True, pady=(0, 6))
-        self.tree = ttk.Treeview(treef, columns=("name", "status"), show="headings", height=8, selectmode="browse")
-        self.tree.heading("name", text="语言")
-        self.tree.heading("status", text="语音包状态")
-        self.tree.column("name", width=240)
-        self.tree.column("status", width=400)
-        self.tree.pack(side="left", fill="both", expand=True)
-        sb = ttk.Scrollbar(treef, command=self.tree.yview)
-        sb.pack(side="right", fill="y")
-        self.tree.configure(yscrollcommand=sb.set)
-
-        btns = ttk.Frame(card2)
-        btns.pack(fill="x", pady=(8, 0))
-        self.btn_switch = RoundedButton(btns, text="切换配音", kind="primary", scale=self.scale,
-                                        command=self.on_apply_voice)
-        self.btn_switch.pack(side="left", padx=(2, 8))
-        for _t, _c in (("启动游戏", self.on_launch), ("备份语音包", self.on_backup_dialog),
-                       ("恢复默认", self.on_reset), ("使用指南", self.on_guide)):
-            RoundedButton(btns, text=_t, scale=self.scale, command=_c).pack(side="left", padx=4)
-
-        # ──────────────── ③ 日志（无标题圆角分区，随窗口拉伸）────────────────
-        sec3 = RoundedFrame(self.root, radius=int(12 * self.scale), expand_content=True)
-        self._sections.append(sec3)
-        sec3.pack(fill="both", expand=True, **pad)
-        self.log = tk.Text(sec3.body, height=6, state="disabled", wrap="word", bd=0,
-                           highlightthickness=0, background=CARD_BG, foreground="#3a3a3c",
-                           padx=int(6 * self.scale), pady=int(4 * self.scale),
-                           spacing1=2, spacing3=2, insertbackground=TEXT1,
-                           font=(FONT_FAMILY, 9))
-        self.log.pack(fill="both", expand=True)
-
-        # 作者署名（防伪标识，请勿移除）：弱化展示——小字号、浅灰色、右下角单行
-        ttk.Label(self.root, text=f"作者：{AUTHOR} v{APP_VERSION}",
-                  style="Bg.TLabel", anchor="e").pack(
-            fill="x", padx=12, pady=(0, int(4 * self.scale)))
-
-        # 防伪自检（启动即校验）：标记被抹改的程序会在此提示非官方版本
+        r=self.root
+        s=self.scale
+        q=lambda n:round(n*s)
+        self._sections=[]
+        r.configure(bg=_PANEL)
+        r.columnconfigure(0,weight=1)
+        r.rowconfigure(2,weight=1)
+        compact=r.winfo_screenheight()/s<780
+        gutter=q(8 if compact else 11)
+        pad=q(14)
+        header=tk.Frame(r,bg=_PANEL)
+        header.grid(row=0,column=0,sticky='ew',padx=pad+q(3),pady=(gutter,gutter))
+        _label(header,APP_TITLE,15,bold=True).pack(side='left')
+        self.help_button=_tint(_HelpButton(header,text='使用指南',scale=s,height=33,command=self.on_guide))
+        self.help_button.configure(width=q(127))
+        self.help_button._colors.update(bg='#daebff',hover='#cbe3ff')
+        self.help_button.pack(side='right')
+        r.bind('<F1>',lambda e:self.on_guide(),add='+')
+        def section(index):
+            f=RoundedFrame(r,radius=q(14),padx=q(16),pady=q(9 if compact else 12),outside=_PANEL,
+                           border='#dee1e8',fill=CARD_BG,expand_content=index==2)
+            f.grid(row=index,column=0,sticky='nsew',padx=pad,pady=(0,gutter if index!=3 else 0))
+            self._sections.append(f)
+            return f.body
+        body=section(1)
+        row=_title(body,0,'目录设置',s)
+        _label(row,'路径正确时无需修改',9,_MUTED).pack(side='left',padx=q(12))
+        self.detect_button=_tint(RoundedButton(row,text='自动检测 / 刷新',height=27,scale=s,padding_x=11,font_size=9,command=self.on_detect_refresh))
+        self.detect_button.pack(side='right')
+        fields=tk.Frame(body,bg=CARD_BG)
+        fields.pack(fill='x',pady=(q(4),0))
+        fields.columnconfigure(1,weight=1)
+        self.var_game,self.var_cfg,self.var_bak=[tk.StringVar(r,value=self.cfg.get(k,'')) for k in ('game_dir','profile_cfg','backup_dir')]
+        for i,(title,var) in enumerate(zip(('游戏目录','配置文件','备份目录'),(self.var_game,self.var_cfg,self.var_bak))):
+            _label(fields,title,10,'#48484e').grid(row=i,column=0,sticky='w',padx=(0,q(15)))
+            entry=ttk.Entry(fields,textvariable=var,width=16,font=(FONT_FAMILY,9))
+            entry.grid(row=i,column=1,sticky='ew',pady=(q(3),0))
+            entry.bind('<Return>',lambda e:self.on_detect_refresh())
+            RoundedButton(fields,text='浏览',scale=s,height=25,font_size=9,padding_x=13,command=lambda v=var,j=i:self._browse(v,j)).grid(row=i,column=2,padx=(q(9),0),pady=(q(3),0))
+        mid=section(2)
+        row=_title(mid,1,'游戏配音',s)
+        self.var_current=tk.StringVar(r,value='检测中…')
+        self.var_warn=tk.StringVar(r,value='Steam 启动项：暂未读取')
+        self.lbl_warn=_label(row,size=9,color=_MUTED,textvariable=self.var_warn)
+        self.lbl_warn.pack(side='right')
+        self.current_label=_label(row,size=10,color=_LINK,textvariable=self.var_current)
+        self.current_label.pack(side='left',padx=q(13))
+        host=tk.Frame(mid,bg=CARD_BG)
+        host.pack(side='bottom',fill='x',pady=(q(10),0))
+        self.actions=[]
+        for i,(txt,cmd) in enumerate((('切换配音',self.on_apply_voice),('启动游戏',self.on_launch),('备份语音包',self.on_backup_dialog),('恢复默认',self.on_reset))):
+            host.columnconfigure(i,weight=1,uniform='main')
+            btn=RoundedButton(host,text=txt,kind='primary' if not i else 'secondary',height=33,scale=s,command=cmd)
+            if i==1:
+                _tint(btn)
+            outside=q(9)
+            left=round(i*outside/3)
+            btn.grid(row=0,column=i,sticky='ew',padx=(left,outside-left))
+            self.actions.append(btn)
+        self.btn_switch=self.actions[0]
+        table=tk.Frame(mid,bg='#e5e7ed',padx=1,pady=1)
+        table.pack(fill='both',expand=True,pady=(q(8),0))
+        style=ttk.Style(r)
+        style.layout('Voice.Treeview',[('Treeview.treearea',{'sticky':'nswe'})])
+        style.configure('Voice.Treeview',borderwidth=0,relief='flat',rowheight=q(26 if compact else 29),
+                        font=(FONT_FAMILY,10),fieldbackground=CARD_BG,background=CARD_BG,foreground=TEXT1)
+        style.configure('Voice.Treeview.Heading',font=(FONT_FAMILY,9,'bold'),foreground='#555762',
+                        background='#f5f6f9',padding=(q(6),q(4)),borderwidth=0,relief='flat')
+        style.map('Voice.Treeview',background=[('selected','#dfedff')],foreground=[('selected','#004b9e')])
+        self.tree=ttk.Treeview(table,columns=('name','status'),show='headings',height=4,selectmode='browse',style='Voice.Treeview')
+        self.tree.heading('name',text='配音语言',anchor='w')
+        self.tree.heading('status',text='语音包状态',anchor='w')
+        self.tree.column('name',width=q(210),minwidth=q(100),anchor='w',stretch=False)
+        self.tree.column('status',width=q(320),minwidth=q(180),anchor='w')
+        scroll=ttk.Scrollbar(table,orient='vertical',command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y')
+        self.tree.pack(side='left',fill='both',expand=True)
+        bottom=section(3)
+        row=_title(bottom,2,'操作日志',s)
+        _label(row,'最近的操作和提示',9,_MUTED).pack(side='left',padx=q(12))
+        history=tk.Frame(bottom,bg=CARD_BG)
+        history.pack(fill='both',expand=True,pady=(q(6),0))
+        self.log=tk.Text(history,width=30,height=2 if compact else 3,wrap='word',bd=0,highlightthickness=0,
+                         padx=0,pady=0,font=(FONT_FAMILY,9),background=CARD_BG,foreground='#37373d',
+                         spacing3=q(2),state='disabled',cursor='arrow')
+        self.log.tag_configure('time',foreground='#767680',font=('Consolas',9))
+        self.log.tag_configure('good',foreground='#117453')
+        self.log.tag_configure('warn',foreground='#9a5400')
+        self.log.tag_configure('bad',foreground='#bc2c24')
+        logbar=ttk.Scrollbar(history,orient='vertical',command=self.log.yview)
+        self.log.configure(yscrollcommand=logbar.set)
+        logbar.pack(side='right',fill='y')
+        self.log.pack(fill='both',expand=True)
+        foot=tk.Frame(r,bg=_PANEL)
+        foot.grid(row=4,column=0,sticky='ew',padx=pad+q(4),pady=q(5))
+        _label(foot,'作者：'+AUTHOR+'   ·   v'+APP_VERSION,9,_MUTED).pack(side='right')
         if not verify_anti_fake():
-            self._log("⚠ 防伪标记校验失败：这可能不是官方版本（官方作者：北冥若曦 · 蝶梦影）")
-        self.preview=_Player(self)
-        host=self.btn_switch.master
-        buttons=list(host.pack_slaves())
-        buttons.insert(1,self.preview.button)
-        for button in buttons:
-            button.pack_forget()
-        for i,button in enumerate(buttons):
-            host.columnconfigure(i,weight=1,uniform='actions')
-            button.configure(width=button._font.measure(button._text)+int(22*self.scale))
-            gap=round(7*self.scale)
-            left=round(gap*i/(len(buttons)-1))
-            button.grid(row=0,column=i,padx=(left,gap-left),sticky='ew')
-        self._log('选中语言后点「语音试听」播放合成示例。右键可换成本地 WAV 录音。')
+            self._log('⚠ 防伪标记校验失败，请核对软件来源。原作者：北冥若曦 · 蝶梦影')
 
     def _set_modal_lock(self, locked):
         """二级窗口打开期间锁定主窗口：禁止拖动/点击/缩放，关闭后自动恢复。
@@ -5570,11 +5522,17 @@ class App:
         save_app_config(self.cfg)
 
     # ---- 工具 ----
-    def _log(self, msg):
-        self.log.configure(state="normal")
-        self.log.insert("end", msg + "\n")
-        self.log.see("end")
-        self.log.configure(state="disabled")
+    def _log(self,msg):
+        msg=str(msg).replace('切换配音（并引导写入启动项）','切换配音')
+        tag='bad' if msg.startswith(('✗','操作失败')) else 'warn' if msg.startswith('⚠') else 'good' if msg.startswith(('✔','✓')) else 'normal'
+        log=self.log
+        log.configure(state='normal')
+        if log.compare('end-1c','>','1.0'):
+            log.insert('end','\n')
+        log.insert('end',time.strftime('%H:%M:%S')+'   ','time')
+        log.insert('end',msg,tag)
+        log.see('end')
+        log.configure(state='disabled')
 
     def _safe(self, fn, *args, ok_msg=""):
         try:
@@ -5588,6 +5546,8 @@ class App:
 
     # ---- 动作 ----
     def refresh(self):
+        first=not getattr(self,"_initial_scan",False)
+        self._initial_scan=True
         self._save_paths()
         self.packs = scan_installed_packs(self.var_game.get())
         backups = scan_backup_packs(self.var_bak.get())
@@ -5633,6 +5593,23 @@ class App:
                                  "——点「切换配音」或「恢复默认」即可修复")
         else:
             self.var_current.set("当前配音：未设置（跟随界面语言，中文 UI 即中文配音）")
+        if '未设置' in self.var_current.get():
+            self.var_current.set('当前：跟随界面语言')
+        elif '空值' in self.var_current.get():
+            self.var_current.set('配音为空，请恢复默认')
+        else:
+            self.var_current.set(self.var_current.get().replace('当前配音：','当前：'))
+        self.tree.tag_configure('no',foreground='#83571a')
+        self.tree.tag_configure('cur',background='#edfaf3',foreground='#13684c')
+        for lang in self.tree.get_children():
+            name,status=self.tree.item(lang,'values')
+            status=status.replace('✓ 已就绪（','已安装   ·   ').replace(' GB）',' GB').replace('◐ 游戏目录缺失，可从备份库一键恢复','仅有备份   ·   切换时可恢复')
+            self.tree.item(lang,values=('  '+name,'  '+status))
+        if first and self.packs:
+            if not os.path.isfile(self.var_cfg.get()):
+                self._log('⚠ 找不到 profile.cfg。请在「目录设置」中浏览并选择游戏配置文件。')
+            else:
+                self._log('已安装 '+str(len(self.packs))+' 种配音。选择语言后，点击「切换配音」。')
 
     # ---- 启动项状态自动监测（0.5 秒一次）----
     PIN_POLL_MS = 500
@@ -5672,7 +5649,7 @@ class App:
         else:
             short, color = "启动项：未固定（从 Steam 库启动时用界面语言）", TEXT2
 
-        self.var_warn.set(short)
+        self.var_warn.set('Steam 启动项：未固定' if '未固定' in short else 'Steam '+short)
         self.lbl_warn.configure(foreground=color)
         if detail and detail != getattr(self, "_last_pin_detail", ""):
             self._log(detail)          # 只在状态变化时写一次，不刷屏
@@ -5707,7 +5684,6 @@ class App:
         if is_game_running():
             messagebox.showwarning(APP_TITLE,'请先完全退出 Apex 再切换配音。',parent=self.root)
             return
-        self.preview.stop()
         sel = self.tree.selection()
         if not sel:
             messagebox.showinfo(APP_TITLE, "请先在列表中选中一个语言。")
@@ -6249,153 +6225,155 @@ class SteamOptionDialog(tk.Toplevel):
         self.after(1000, self._tick)
 
 
+_PAGES=(
+    ('切换配音',(
+        ('退出 Apex，选择配音','在「游戏配音」中选中标有「已安装」的语言。\n如果没有想要的语言，请查看「语音包管理」。'),
+        ('点击「切换配音」','Steam 已退出时，工具会自动写入启动项。\n如果弹出提示，请从系统托盘退出 Steam，再点「立即写入」。'),
+        ('确认启动项，启动游戏','查看「游戏配音」右侧的 Steam 启动项。\n看到「与当前一致」后，点「启动游戏」或从 Steam 库启动。'),
+    ),('只想这次用另一种配音？','选中已安装的语言，直接点「启动游戏」，无需先点「切换配音」。')),
+    ('语音包管理',(
+        ('下载需要的语言','在 Steam 库右键 Apex Legends，打开「属性」。\n在语言设置中选择目标语言，等待下载完成。'),
+        ('备份已下载的语音包','点击「自动检测 / 刷新」，确认备份目录有足够空间。\n点击「备份语音包」，勾选需要保留的语言并备份。'),
+        ('从备份恢复配音','在 Steam 切回想用的界面语言，等下载完成后刷新。\n选中「仅有备份」的语言，点「切换配音」并确认恢复。'),
+    ),('列表为空？','检查「游戏目录」是否指向包含 audio\\ship 的 Apex Legends 文件夹。')),
+    ('常见问题',(
+        ('启动项与当前配音不一致怎么办？','从 Steam 库启动时，游戏会优先使用启动项中的语言。\n完全退出 Apex 和 Steam，重新选中语言并点「切换配音」。'),
+        ('找不到配置文件怎么办？','先启动一次 Apex，正常退出后点「自动检测 / 刷新」。\n也可以在「配置文件」一行点「浏览」，选择 profile.cfg。'),
+        ('怎样恢复默认配音？','完全退出 Apex 和 Steam，点击「恢复默认」。\n工具会清除固定配音设置，保留语音包和备份。'),
+    ),('切换后听起来没变化？','配音在游戏启动时读取。请退出后重新启动，并查看「操作日志」中的提示。')),
+)
+
 class GuideDialog(tk.Toplevel):
-    """「使用指南」窗口：分步卡片式排版（替代 messagebox 的大段文字）。
-
-    排版原则（Apple HIG）：一屏一个任务主线，步骤用徽章编号，
-    重点动作用主色高亮，颜色说明用真实色点（不单靠颜色传递信息）。
-    """
-
-    def __init__(self, master, app):
-        super().__init__(master)
-        self.app = app
-        self.scale = getattr(app, "scale", 1.0)
-        self._alive = True
-        self.title("配音切换说明")
+    def __init__(self,master,app):
+        tk.Toplevel.__init__(self,master)
+        self.withdraw()
+        self.app=app
+        self._master=master
+        self._alive=True
+        self._mail_hint_job=None
+        self.scale=s=app.scale
+        q=lambda n:round(n*s)
+        self.title('使用指南  ·  '+APP_TITLE)
+        self.configure(bg=_PANEL)
         self.transient(master)
-        self.resizable(False, False)
-        self.configure(background=WIN_BG)
-        self.withdraw()                        # 先隐藏：算准尺寸后再显示，避免显示后 resize 导致重绘错乱
-        app._set_modal_lock(True)              # 锁住主窗口，关闭本窗口后自动恢复
-        self.after(80, self._take_grab)
-        self.protocol("WM_DELETE_WINDOW", self.destroy)
-        s = self.scale
-        self._master = master
-        W_LOGICAL = 490                       # 对话框固定宽度（逻辑 px）
-        # 换行宽度 = 总宽 - 外边距 - 卡片内边距 - 徽章缩进 - 安全余量
-        # （Tk 对中文字宽的度量比实际渲染略窄，留 20 逻辑 px 防行尾贴边）
-        wrap = int((W_LOGICAL - 14 * 2 - 12 * 2 - 30 - 20) * s)
-        # 注意：Tk 按空格分词换行，中文长句中的英文词后若紧跟长中文串会整体掉行；
-        # 文案已按此调整（避免行首出现孤立标点/孤字）。
-
-        outer = ttk.Frame(self, style="Bg.TFrame", padding=int(12 * s))
-        outer.pack(fill="both", expand=True)
-
-        # 标题区
-        ttk.Label(outer, text="配音切换说明", style="BgTitle.TLabel").pack(anchor="w")
-        ttk.Label(outer, text="日常切换只要两步；赶时间可以直接点「启动游戏」。",
-                  style="BgSub.TLabel").pack(anchor="w", pady=(2, int(8 * s)))
-
-        # ── 切换步骤（两步合一卡，节省高度）──
-        b = self._card(outer)
-        head = tk.Frame(b, background=CARD_BG)
-        head.pack(fill="x")
-        self._badge(head, 1).pack(side="left")
-        ttk.Label(head, text="选中语言 → 点「切换配音」", style="CardTitle.TLabel").pack(
-            side="left", padx=(int(8 * s), 0))
-        ttk.Label(b, text="写入前自动备份原配置，改不坏；可随时「恢复默认」。",
-                  style="Sub.TLabel", wraplength=wrap, justify="left").pack(
-            anchor="w", padx=(int(30 * s), 0), pady=(int(3 * s), 0))
-        head2 = tk.Frame(b, background=CARD_BG)
-        head2.pack(fill="x", pady=(int(7 * s), 0))
-        self._badge(head2, 2).pack(side="left")
-        ttk.Label(head2, text="第二步自动完成（看 Steam 状态）", style="CardTitle.TLabel").pack(
-            side="left", padx=(int(8 * s), 0))
-        for t in ("Steam 已完全退出 → 自动写入启动项，全程没有弹窗；",
-                  "Steam 正在运行 → 弹出引导窗口，退出 Steam 后点「立即写入」。"):
-            ttk.Label(b, text="· " + t, style="Sub.TLabel", wraplength=wrap,
-                      justify="left").pack(anchor="w", padx=(int(30 * s), 0), pady=(2, 0))
-
-        # ── 提示卡（浅蓝高亮）──
-        tip = RoundedFrame(outer, radius=int(10 * s), padx=int(12 * s), pady=int(8 * s),
-                           border=TIP_BORDER, fill=TIP_BG)
-        tip.pack(fill="x", pady=(0, int(7 * s)))
-        ttk.Label(tip.body, text="更省事的做法", style="TipTitle.TLabel").pack(anchor="w")
-        ttk.Label(tip.body, text="不想折腾？直接点「启动游戏」——配音参数随游戏启动即时生效，"
-                                 "不受游戏更新影响，也不用等 Steam 写入。",
-                  style="Tip.TLabel", wraplength=wrap, justify="left").pack(anchor="w", pady=(2, 0))
-
-        # ── 状态行颜色说明（真实色点 + 文字双通道）──
-        b = self._card(outer)
-        ttk.Label(b, text="「启动项」状态的颜色含义", style="CardTitle.TLabel").pack(
-            anchor="w", pady=(0, int(3 * s)))
-        for color, txt in ((GREEN_OK, "绿色：与当前设置一致，无需处理"),
-                           (RED_ERR, "红色：不一致——从 Steam 库启动会用启动项的语言"),
-                           (TEXT2, "灰色：未固定——从 Steam 库启动时用界面语言")):
-            row = tk.Frame(b, background=CARD_BG)
-            row.pack(anchor="w", pady=1)
-            d = max(9, int(9 * s))
-            dot = tk.Canvas(row, width=d, height=d, bg=CARD_BG, highlightthickness=0, bd=0)
-            dot.create_oval(0, 0, d, d, fill=color, outline=color)
-            dot.pack(side="left")
-            ttk.Label(row, text=txt, style="Sub.TLabel", wraplength=wrap).pack(
-                side="left", padx=(int(6 * s), 0))
-
-        # ── 常见问题 ──
-        b = self._card(outer)
-        ttk.Label(b, text="两个常见问题", style="CardTitle.TLabel").pack(anchor="w", pady=(0, int(3 * s)))
-        for t in ("生效时机：配音只在游戏启动时读取，切换后需重启游戏生效。",
-                  "获取新语言包：Steam → 右键 Apex Legends → 属性 → 语言 → 下载；"
-                  "下载完成后用「备份语音包」勾选备份。"):
-            ttk.Label(b, text=t, style="Sub.TLabel", wraplength=wrap,
-                      justify="left").pack(anchor="w", pady=1)
-
-        # ── 底部：关闭 + 署名（防伪标识，请勿移除）──
-        btns = ttk.Frame(outer, style="Bg.TFrame")
-        btns.pack(fill="x", pady=(int(2 * s), 0))
-        RoundedButton(btns, text="知道了", kind="primary", scale=s, command=self.destroy).pack(side="right")
-        ttk.Label(outer, text=f"作者：{AUTHOR} · v{APP_VERSION}",
-                  style="Bg.TLabel").pack(fill="x", pady=(int(2 * s), 0))
-
-        # 反馈邮箱：蓝色高亮 + 下划线 + 手型光标，单击复制到剪贴板
-        self._mail_hint_job = None
-        mailrow = tk.Frame(outer, background=WIN_BG)
-        mailrow.pack(fill="x")
-        ttk.Label(mailrow, text="反馈邮箱：", style="Bg.TLabel").pack(side="left")
-        mail_lbl = ttk.Label(mailrow, text=FEEDBACK_EMAIL, style="Bg.TLabel",
-                             foreground=BLUE, font=(FONT_FAMILY, 9, "underline"),
-                             cursor="hand2")
-        mail_lbl.pack(side="left")
-        self._mail_hint = tk.Label(mailrow, text="（点击复制到剪贴板）",
-                                   background=WIN_BG, foreground=TEXT3,
-                                   font=(FONT_FAMILY, 9))
-        self._mail_hint.pack(side="left", padx=(int(8 * s), 0))
-        mail_lbl.bind("<Button-1>", self._copy_email)
-
-        ttk.Label(outer, text="本作品仅供个人使用，禁止商用，亦不授权任何第三方商用。",
-                  style="Bg.TLabel").pack(fill="x")
-
-        # 尺寸与定位：窗口先隐藏，在 withdraw 状态下手动驱动布局收敛后再显示。
-        # 原因：RoundedFrame 依赖 <Configure> 事件做「画布高度 ← 内容高度」反馈，
-        # 但 withdraw（未映射）状态下该事件不派发，且 Map 后再 resize 会导致
-        # ttk 控件重绘错位（实测色块/文字重叠）——所以这里手动补齐两个环节：
-        #   1) 固定 body 宽度（等价 _on_canvas_configure 的 itemconfigure width）
-        #   2) sync_size 同步画布高度（等价 _on_body_configure）
-        body_w = int((W_LOGICAL - 12 * 2 - 12 * 2) * s)   # 窗口宽 - outer 边距 - 卡片内边距
-        self.geometry(f"{int(W_LOGICAL * s)}x100")        # 先定宽度（高度临时）
-        frames = []
-        stack = [outer]
-        while stack:
-            wdg = stack.pop()
-            for c in wdg.winfo_children():
-                if isinstance(c, RoundedFrame):
-                    frames.append(c)
-                stack.append(c)
-        for f in frames:
-            try:
-                f.canvas.itemconfigure(f._win, width=body_w)
-            except tk.TclError:
-                pass
-            f.sync_size()
+        self.resizable(False,False)
+        self.protocol('WM_DELETE_WINDOW',self.destroy)
+        self.bind('<Escape>',lambda e:self.destroy())
+        self.bind('<F1>',lambda e:self.destroy())
+        outer=tk.Frame(self,bg=_PANEL)
+        outer.pack(fill='both',expand=True,padx=q(18),pady=q(14))
+        top=tk.Frame(outer,bg=_PANEL)
+        top.pack(fill='x')
+        _label(top,'使用指南',16,bold=True).pack(side='left')
+        _label(top,'Apex 语音切换器   ·   v'+APP_VERSION,9,_MUTED).pack(side='right')
+        bar=tk.Frame(outer,bg='#e3e5ec',padx=q(3),pady=q(3))
+        bar.pack(fill='x',pady=(q(12),q(10)))
+        self.nav=[]
+        self.pages=[]
+        deck=tk.Frame(outer,bg=_PANEL)
+        deck.pack(fill='both',expand=True)
+        deck.columnconfigure(0,weight=1)
+        deck.rowconfigure(0,weight=1)
+        target=min(q(556),int(master.winfo_screenwidth()*.9)-q(36))
+        tight=master.winfo_screenheight()/s<735
+        for index,(tab,rows,tip) in enumerate(_PAGES):
+            bar.columnconfigure(index,weight=1,uniform='nav')
+            button=RoundedButton(bar,text=tab,scale=s,height=29,command=lambda i=index:self.show_page(i))
+            button.grid(row=0,column=index,sticky='ew')
+            self.nav.append(button)
+            page=tk.Frame(deck,bg=_PANEL)
+            page.grid(row=0,column=0,sticky='nsew')
+            self.pages.append(page)
+            panel=tk.Frame(page,bg=CARD_BG,highlightthickness=1,highlightbackground='#dee1e8')
+            panel.pack(fill='both',expand=True)
+            panel.columnconfigure(1,weight=1)
+            for number,(title,body) in enumerate(rows):
+                pad=q(9 if tight else 13)
+                y=number*3
+                panel.rowconfigure(y+1,weight=1)
+                circle=tk.Canvas(panel,width=q(26),height=q(26),highlightthickness=0,bd=0,bg=CARD_BG)
+                circle.create_oval(0,0,q(25),q(25),fill=_TINT if index==2 else BLUE,outline='')
+                circle.create_text(q(12.5),q(12),text='?' if index==2 else str(number+1),font=(FONT_FAMILY,10,'bold'),
+                                   fill=_LINK if index==2 else 'white')
+                circle.grid(row=y,column=0,rowspan=2,sticky='n',padx=(q(15),q(11)),pady=(pad,0))
+                _label(panel,title,11,bold=True,anchor='w',justify='left',wraplength=target-q(78)).grid(
+                    row=y,column=1,sticky='ew',padx=(0,q(14)),pady=(pad,0))
+                _label(panel,body,10,'#494952',anchor='nw',justify='left',wraplength=target-q(78)).grid(
+                    row=y+1,column=1,sticky='nsew',pady=(q(3),pad),padx=(0,q(15)))
+                if number<2:
+                    tk.Frame(panel,bg='#e7e8ed',height=1).grid(row=y+2,column=1,sticky='ew',padx=(0,q(15)))
+            notice=tk.Frame(page,bg='#e6f1ff',padx=q(14),pady=q(8 if tight else 11))
+            notice.pack(fill='x',side='bottom',pady=(q(9),0))
+            _label(notice,tip[0],10,_LINK,True).pack(anchor='w')
+            _label(notice,tip[1],9,'#24466d',justify='left',wraplength=target-q(32)).pack(anchor='w',pady=(q(3),0))
+        foot=tk.Frame(outer,bg=_PANEL)
+        foot.pack(fill='x',pady=(q(12),0))
+        self.close_button=RoundedButton(foot,text='知道了',kind='primary',scale=s,padding_x=22,height=32,command=self.destroy)
+        self.close_button.pack(side='right')
+        owner=tk.Frame(foot,bg=_PANEL)
+        owner.pack(side='left')
+        emailrow=tk.Frame(owner,bg=_PANEL)
+        emailrow.pack(anchor='w')
+        _label(emailrow,'作者：'+AUTHOR+'    ',9,_MUTED).pack(side='left')
+        mail=_label(emailrow,FEEDBACK_EMAIL,9,_LINK,cursor='hand2',takefocus=1)
+        mail.pack(side='left')
+        mail.bind('<Button-1>',self._copy_email)
+        mail.bind('<Return>',self._copy_email)
+        self._mail_hint=_label(emailrow,'  点击复制',9,_MUTED)
+        self._mail_hint.pack(side='left')
+        _label(owner,'本作品仅供个人使用，禁止商用，亦不授权任何第三方商用。',9,_MUTED).pack(anchor='w',pady=(q(3),0))
+        self.bind('<Control-Tab>',lambda e:self.show_page((self.active+1)%len(self.pages)))
+        self.bind('<Control-Shift-Tab>',lambda e:self.show_page((self.active-1)%len(self.pages)))
+        self.show_page(0)
         self.update_idletasks()
+        width=target+q(36)
+        height=self.winfo_reqheight()
+        x=max(0,min(self.winfo_screenwidth()-width,master.winfo_rootx()+(master.winfo_width()-width)//2))
+        y=max(q(30),min(self.winfo_screenheight()-height-q(50),master.winfo_rooty()+(master.winfo_height()-height)//2))
+        self.geometry(f'{width}x{height}+{x}+{y}')
+        self.deiconify()
+        self.lift()
+        app._set_modal_lock(True)
+        self.after(50,self._take_grab)
+        self.nav[self.active].focus_set()
+    def show_page(self,index):
+        self.active=index
+        self.pages[index].tkraise()
+        if self.winfo_viewable():
+            self.nav[index].focus_set()
+        for i,button in enumerate(self.nav):
+            current=i==index
+            button._colors=dict(button._colors,bg='white' if current else '#e3e5ec',
+                                fg=_LINK if current else '#464752',hover='white' if current else '#f2f3f7',press='#d2e6ff')
+            button._draw()
+        return 'break'
+    def _reset_mail_hint(self):
+        self._mail_hint_job=None
+        if self._alive:
+            self._mail_hint.configure(text='  点击复制',fg=_MUTED)
+    def destroy(self):
+        if not self._alive:
+            return
+        if self._mail_hint_job:
+            self.after_cancel(self._mail_hint_job)
+        self._alive=False
         try:
-            self.geometry(f"{int(W_LOGICAL * s)}x{self.winfo_reqheight()}")
-            self._center_on(master)
+            self.grab_release()
+        finally:
+            self.app._set_modal_lock(False)
+        super().destroy()
+        if self.app.root.winfo_exists():
+            self.app.help_button.focus_set()
+
+
+    def _take_grab(self):
+        if not self._alive:
+            return
+        try:
+            self.grab_set()
         except tk.TclError:
             pass
-        self.deiconify()
 
-    # ---- 反馈邮箱单击复制 ----
     def _copy_email(self, event=None):
         """复制反馈邮箱：Win32 剪贴板优先（程序退出后内容不丢），Tk clipboard 兜底。"""
         ok = copy_text_to_clipboard(FEEDBACK_EMAIL)
@@ -6420,58 +6398,6 @@ class GuideDialog(tk.Toplevel):
         except tk.TclError:
             pass
         return "break"
-
-    def _reset_mail_hint(self):
-        """提示文字回到初始的「点击复制」状态。"""
-        self._mail_hint_job = None
-        try:
-            self._mail_hint.configure(text="（点击复制到剪贴板）", foreground=TEXT3)
-        except tk.TclError:
-            pass
-
-    # ---- 构建辅助 ----
-    def _card(self, parent):
-        """白色步骤卡。"""
-        card = RoundedFrame(parent, radius=int(10 * self.scale),
-                            padx=int(12 * self.scale), pady=int(9 * self.scale))
-        card.pack(fill="x", pady=(0, int(8 * self.scale)))
-        return card.body
-
-    def _badge(self, parent, num):
-        """蓝色圆形步骤徽章（白字数字）。"""
-        d = max(20, int(22 * self.scale))
-        cv = tk.Canvas(parent, width=d, height=d, bg=CARD_BG, highlightthickness=0, bd=0)
-        cv.create_oval(1, 1, d - 1, d - 1, fill=BLUE, outline=BLUE)
-        cv.create_text(d // 2, d // 2, text=str(num), fill="#ffffff",
-                       font=(FONT_FAMILY, 10, "bold"))
-        return cv
-
-    # ---- 模态与关闭（与 BackupDialog 相同的模式）----
-    def _take_grab(self):
-        if not self._alive:
-            return
-        try:
-            self.grab_set()
-        except tk.TclError:
-            pass
-
-    def destroy(self):
-        self._alive = False
-        try:
-            self.grab_release()
-        except tk.TclError:
-            pass
-        self.app._set_modal_lock(False)        # 恢复主窗口可拖动
-        super().destroy()
-
-    def _center_on(self, master):
-        try:
-            master.update_idletasks()
-            x = master.winfo_rootx() + (master.winfo_width() - self.winfo_reqwidth()) // 2
-            y = master.winfo_rooty() + int(60 * self.scale)
-            self.geometry(f"+{max(0, x)}+{max(0, y)}")
-        except tk.TclError:
-            pass
 
 
 """Run inside avs module namespace, using temporary paths only."""
