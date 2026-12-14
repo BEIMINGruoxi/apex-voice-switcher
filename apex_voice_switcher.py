@@ -13,15 +13,17 @@ Apex 语音切换器（Steam 版）
   - 游戏配音由 miles_language 配置项控制，与界面语言解耦；
   - 语音包为 audio\\ship\\general_<lang>.mstr 文件，多个语言包可共存，
     游戏只加载 miles_language 指定的那一个；
-  - 本工具只改写 profile.cfg 中的 miles_language 一行（自动备份原文件），
+  - 本工具更新 profile.cfg、可用的 settings.cfg 及 Apex 的 Steam 启动项，
     并在语音包缺失时尝试从备份库恢复，不修改任何游戏本体文件。
 
 安全说明：
   - 仅使用官方原始语音文件与官方启动参数机制，社区长期实践无封号案例；
-  - 每次写配置前自动备份 profile.cfg -> profile.cfg.bak.apexvoice。
+  - 配置有变化时保留原始备份和上次版本，避免重复写入。
 """
 
 import base64
+import ctypes
+import tempfile
 import glob
 import json
 import os
@@ -3704,7 +3706,7 @@ def verify_anti_fake():
 
 APP_TITLE = "Apex 语音切换器"
 APP_NAME = "ApexVoiceSwitcher"
-APP_VERSION = "1.12.0"                    # 第 12 个功能版本（…→署名改版→防伪标记→邮箱一键复制）；1.11.1 曾修正品牌名笔误
+APP_VERSION = "1.13.0"
 FEEDBACK_EMAIL = "beimingruoxi@foxmail.com"   # 反馈邮箱：使用问题与建议
 STEAM_APPID = "1172470"
 
@@ -3843,12 +3845,6 @@ def load_app_config():
     return cfg
 
 
-def save_app_config(cfg):
-    try:
-        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
-    except OSError as e:
-        print("保存配置失败:", e)
 
 
 # ---------------------------------------------------------------- 核心逻辑
@@ -3932,9 +3928,6 @@ def scan_backup_packs(backup_dir):
     return result
 
 
-def read_cfg_text(path):
-    with open(path, "r", encoding="utf-8", errors="surrogateescape") as f:
-        return f.read()
 
 
 def _clear_readonly(path):
@@ -3948,22 +3941,8 @@ def _clear_readonly(path):
     return False
 
 
-def _restore_readonly(path, was_readonly):
-    """恢复原有只读属性（保持用户环境不变）。"""
-    if was_readonly:
-        try:
-            os.chmod(path, stat.S_IREAD)
-        except OSError:
-            pass
 
 
-def write_cfg_text(path, text):
-    was_ro = _clear_readonly(path)
-    try:
-        with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
-            f.write(text)
-    finally:
-        _restore_readonly(path, was_ro)
 
 
 def get_current_voice(cfg_path):
@@ -4052,58 +4031,10 @@ def is_steam_running():
     return "steam.exe" in _process_names()
 
 
-def backup_profile_cfg(cfg_path):
-    bak = cfg_path + CFG_BACKUP_SUFFIX
-    _clear_readonly(bak)  # 旧备份可能带只读属性，先解除再覆盖
-    shutil.copy2(cfg_path, bak)
-    return bak
 
 
-def set_miles_language(cfg_path, lang):
-    """写入/替换 miles_language 行。返回 (ok, message)。"""
-    if not cfg_path or not os.path.isfile(cfg_path):
-        return False, "找不到 profile.cfg，请手动指定路径"
-    if is_game_running():
-        return False, "游戏正在运行，请先完全退出 Apex 再切换"
-    bak = backup_profile_cfg(cfg_path)
-    text = read_cfg_text(cfg_path)
-    line = f'miles_language "{lang}"'
-    pattern = re.compile(rf'^\s*miles_language\s+"?{re.escape(lang)}"?\s*$', re.MULTILINE)
-    if pattern.search(text):
-        pass  # 目标已是该语言
-    elif re.search(r"^\s*miles_language\s+", text, re.MULTILINE):
-        text = re.sub(r"^\s*miles_language\s+.*$", line, text, count=1, flags=re.MULTILINE)
-    else:
-        if not text.endswith("\n"):
-            text += "\n"
-        text += line + "\n"
-    write_cfg_text(cfg_path, text)
-    extra = write_lang_to_settings_cfg(lang)
-    msg = f'已写入 miles_language "{lang}"（profile.cfg，原配置已备份为 {os.path.basename(bak)}）'
-    if extra:
-        msg += "；并已写入当前版本设置文件 Local\\settings.cfg"
-    msg += '。配音语言在游戏启动时读取 → 请重启游戏，推荐直接用「启动游戏（带所选配音）」按钮。'
-    return True, msg
 
 
-def remove_miles_language(cfg_path):
-    """删除 miles_language 行，恢复跟随界面语言。"""
-    if not cfg_path or not os.path.isfile(cfg_path):
-        return False, "找不到 profile.cfg"
-    if is_game_running():
-        return False, "游戏正在运行，请先完全退出 Apex 再操作"
-    bak = backup_profile_cfg(cfg_path)
-    text = re.sub(r"^\s*miles_language\s+.*$\n?", "", read_cfg_text(cfg_path), flags=re.MULTILINE)
-    write_cfg_text(cfg_path, text)
-    # 同步清理当前版本的设置文件
-    sp = settings_cfg_path()
-    if sp:
-        try:
-            st = re.sub(r"^\s*miles_language\s+.*$\n?", "", read_cfg_text(sp), flags=re.MULTILINE)
-            write_cfg_text(sp, st)
-        except OSError:
-            pass
-    return True, f"已恢复默认（跟随界面语言）。原配置备份于 {os.path.basename(bak)}"
 
 
 def restore_pack_from_backup(lang, game_dir, backup_dir):
@@ -4170,7 +4101,7 @@ def selected_size(game_dir, langs):
     return total
 
 
-def _steam_localconfig_paths():
+def _original_paths():
     """所有可能存放 Apex 启动项的 Steam 配置文件路径。"""
     steam_exe = find_steam_exe()
     root_dir = os.path.dirname(steam_exe) if steam_exe else r"C:\Program Files (x86)\Steam"
@@ -4187,24 +4118,6 @@ def parse_pinned_languages(raw):
     return {m.group(1).lower() for m in re.finditer(r"\+miles_language\s+([A-Za-z]+)", opts)}
 
 
-def _read_pinned_languages_detailed():
-    """返回 (pinned, ok)。ok=False 表示暂时读不到 Apex 段落（例如 Steam 正在重写配置），
-    此时调用方应保持上一次的显示状态，避免界面闪烁。"""
-    pinned = set()
-    ok = False
-    for p in _steam_localconfig_paths():
-        try:
-            with open(p, "r", encoding="utf-8", errors="replace") as f:
-                raw = f.read()
-        except OSError:
-            continue
-        opts = extract_apex_launch_options(raw)
-        if opts is None:
-            continue
-        ok = True
-        for m in re.finditer(r"\+miles_language\s+([A-Za-z]+)", opts):
-            pinned.add(m.group(1).lower())
-    return pinned, ok
 
 
 def get_pinned_launch_languages():
@@ -4241,31 +4154,6 @@ def settings_cfg_path():
     return p if os.path.isfile(p) else ""
 
 
-def write_lang_to_settings_cfg(lang, path=None):
-    """把 miles_language 写入 local\\settings.cfg（当前版本的设置文件）。返回路径或 None。
-
-    注意：该文件由游戏在退出时重写，写入的值可能被游戏覆盖，因此仅作辅助手段；
-    真正可靠的机制是启动参数 +miles_language（见 launch_game）。
-    """
-    p = path or settings_cfg_path()
-    if not p or not os.path.isfile(p):
-        return None
-    try:
-        bak = p + CFG_BACKUP_SUFFIX
-        if not os.path.isfile(bak):
-            shutil.copy2(p, bak)
-        text = read_cfg_text(p)
-        line = f'miles_language "{lang}"'
-        if re.search(r"^\s*miles_language\s+", text, re.MULTILINE):
-            text = re.sub(r"^\s*miles_language\s+.*$", line, text, count=1, flags=re.MULTILINE)
-        else:
-            if not text.endswith("\n"):
-                text += "\n"
-            text += line + "\n"
-        write_cfg_text(p, text)
-        return p
-    except OSError:
-        return None
 
 
 def find_steam_exe():
@@ -4305,91 +4193,430 @@ def launch_game(lang=None):
     return "已通过 steam:// 协议启动（未附带配音参数）"
 
 
-def find_steam_localconfig():
-    """定位含 Apex 配置的 Steam localconfig.vdf。"""
-    steam_exe = find_steam_exe()
-    steam_root = os.path.dirname(steam_exe) if steam_exe else r"C:\Program Files (x86)\Steam"
-    cands = [os.path.join(steam_root, "config", "localconfig.vdf")]
-    cands += glob.glob(os.path.join(steam_root, "userdata", "*", "config", "localconfig.vdf"))
-    for p in cands:
-        if os.path.isfile(p):
-            try:
-                with open(p, "r", encoding="utf-8", errors="replace") as f:
-                    if '"1172470"' in f.read():
-                        return p
-            except OSError:
-                pass
-    return ""
 
+
+
+
+
+
+
+
+# Only immutable data is cached. Writes always verify the original bytes.
+_snapshots = {}
+_pin_cache = {}
+def _signature(path):
+    s = os.stat(path)
+    return (s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+
+def _bytes(path, fresh=False):
+    key = os.path.normcase(os.path.abspath(path))
+    for _ in range(2):
+        stamp = _signature(path)
+        saved = _snapshots.get(key)
+        if not fresh and saved and saved[0] == stamp:
+            return saved[1]
+        with open(path, 'rb') as f:
+            data = f.read()
+        if _signature(path) == stamp:
+            if len(_snapshots) >= 16:
+                _snapshots.clear()
+            _snapshots[key] = (stamp, data)
+            return data
+    raise OSError('文件正在变化，请稍后再试：' + str(path))
+
+def _decode(data):
+    if data.startswith((b'\xff\xfe',b'\xfe\xff')) or b'\0' in data:
+        raise ValueError('配置文件编码无法确认，已停止写入。')
+    return data.decode('utf-8','surrogateescape')
+
+def _encode(text):
+    return text.encode('utf-8','surrogateescape')
+
+def read_cfg_text(path):
+    return _decode(_bytes(path)).removeprefix('\ufeff')
+
+def _replace(path, content, before):
+    path = os.path.abspath(path)
+    if os.path.islink(path):
+        raise OSError('不覆盖符号链接：' + path)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(path),prefix='.apexvoice-',suffix='.tmp',delete=False) as f:
+            temp = f.name
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        if before is None:
+            if os.path.lexists(path):
+                raise OSError('目标已存在，请重试：' + path)
+            os.rename(temp,path)  # Windows refuses an existing destination.
+        else:
+            if _bytes(path,True) != before:
+                raise OSError('配置已被其他程序修改，请刷新后重试：' + path)
+            ro = not (os.stat(path).st_mode & stat.S_IWRITE)
+            if ro:
+                os.chmod(path,stat.S_IWRITE)
+            try:
+                os.replace(temp,path)
+            finally:
+                if ro:
+                    os.chmod(path,stat.S_IREAD)
+    finally:
+        _snapshots.pop(os.path.normcase(path),None)
+        _pin_cache.clear()
+        if temp and os.path.exists(temp):
+            os.remove(temp)
+
+def _commit(changes,guard=None):
+    todo = [(p,a,b) for p,a,b in changes if a != b]
+    if not todo:
+        return False
+    done = []
+    try:
+        for p,a,b in todo:
+            if _bytes(p,True) != a:
+                raise OSError('配置已变化，取消保存：'+p)
+            backup = p + CFG_BACKUP_SUFFIX
+            if os.path.islink(backup):
+                raise OSError('备份目标是符号链接：'+backup)
+            if not os.path.exists(backup):
+                _replace(backup,a,None)
+            else:
+                # Keep first backup and also retain the previous revision.
+                prev = backup + '.prev'
+                old = _bytes(prev,True) if os.path.exists(prev) else None
+                if old != a:
+                    _replace(prev,a,old)
+        for p,a,b in todo:
+            if guard:
+                guard()
+            try:
+                _replace(p,b,a)
+            except OSError:
+                if _bytes(p,True)==b:
+                    done.append((p,a,b))
+                raise
+            done.append((p,a,b))
+        return True
+    except Exception as e:
+        failed=[]
+        for p,a,b in reversed(done):
+            try:
+                _replace(p,a,b)
+            except OSError:
+                failed.append(p)
+        if failed:
+            raise OSError('回滚未完成，请检查备份：'+'、'.join(failed)) from e
+        raise
+
+def save_app_config(cfg):
+    try:
+        old = _bytes(CONFIG_PATH) if os.path.isfile(CONFIG_PATH) else None
+        data = json.dumps(cfg,ensure_ascii=False,indent=2).encode('utf-8')
+        if old != data:
+            _replace(CONFIG_PATH,data,old)
+    except (OSError,ValueError) as e:
+        if sys.stderr:
+            print('保存配置失败',e,file=sys.stderr)
+
+# KeyValues lexer. Never guess block boundaries from a character count.
+_token = re.compile(r'\s+|//[^\r\n]*|"(?:[^"\\]|\\.)*"|[{}]|[^\s{}"]+')
+def _vdf(raw):
+    pos = 1 if raw.startswith('\ufeff') else 0
+    stack = []
+    pending = None
+    while pos < len(raw):
+        m = _token.match(raw,pos)
+        if not m:
+            raise ValueError('Steam 配置引号不完整，请稍后重试。')
+        pos = m.end()
+        t = m[0]
+        if t.isspace() or t.startswith('//'):
+            continue
+        if t == '}':
+            if pending is not None or not stack:
+                raise ValueError('Steam 配置括号不匹配。')
+            yield tuple(stack),None,m
+            stack.pop()
+        elif t == '{':
+            if pending is None or len(stack)>100:
+                raise ValueError('无法识别 Steam 配置层级。')
+            stack.append(pending)
+            pending=None
+        elif pending is None:
+            pending=t.strip('"').lower()
+        else:
+            yield tuple(stack),pending,m
+            pending=None
+    if pending is not None or stack:
+        raise ValueError('Steam 配置未写完，请稍后重试。')
+
+def _apex(raw):
+    valid={('userlocalconfigstore','software','valve','steam','apps',STEAM_APPID),
+           ('software','valve','steam','apps',STEAM_APPID),('apps',STEAM_APPID),
+           ('software','valve','apps',STEAM_APPID)}
+    blocks=[]
+    fields=[]
+    for path,key,m in _vdf(raw):
+        if path in valid:
+            if key is None:
+                blocks.append(m.start())
+            elif key=='launchoptions':
+                fields.append(m)
+        elif key is None and path and path[-1]=='launchoptions' and path[:-1] in valid:
+            raise ValueError('Steam 启动项格式异常。')
+    if not blocks:
+        return None
+    if len(blocks)!=1 or len(fields)>1:
+        raise ValueError('发现重复的 Apex 配置段或启动项，未写入。')
+    if fields:
+        field=fields[0]
+        if not field[0].startswith('"'):
+            raise ValueError('Steam 启动项缺少引号。')
+        return field.start()+1,field.end()-1,field[0][1:-1]
+    return blocks[0],None,''
 
 def extract_apex_launch_options(raw):
-    """从 localconfig.vdf 文本中取出 Apex 段落的 LaunchOptions 值；取不到返回 None。"""
-    for m in re.finditer(r'"1172470"', raw):
-        if "{" in raw[m.end():m.end() + 40]:
-            window = raw[m.end():m.end() + 3000]
-            mo = re.search(r'"LaunchOptions"\s+"([^"]*)"', window)
-            return mo.group(1) if mo else None
-    return None
+    try:
+        entry=_apex(raw)
+        return entry[2] if entry else None
+    except ValueError:
+        return None
+
+def _args(value):
+    # Quotes inside a VDF value appear as \". Preserve unrelated arguments byte for byte.
+    tokens=[]
+    i=0
+    while i<len(value):
+        if value[i].isspace():
+            i+=1
+            continue
+        a=i
+        quoted=False
+        while i<len(value):
+            if not quoted and value[i].isspace():
+                break
+            if value.startswith('\\"',i):
+                quoted=not quoted
+                i+=2
+            elif value.startswith('\\\\',i):
+                i+=2
+            else:
+                i+=1
+        if quoted:
+            raise ValueError('Steam 启动参数引号未闭合。')
+        tokens.append((a,i,value[a:i]))
+    return tokens
+
+def _voice_parts(value):
+    tokens=_args(value)
+    for index,(a,b,tok) in enumerate(tokens):
+        match=re.fullmatch(r'\+miles_language(?:=(.*))?',tok,re.I)
+        if not match:
+            continue
+        arg=match[1]
+        if arg is None and index+1<len(tokens):
+            _,end,next_arg=tokens[index+1]
+            if not next_arg.startswith(('+','-','%')):
+                b=end
+                arg=next_arg
+        arg=(arg or '').removeprefix('\\"').removesuffix('\\"')
+        if arg and not re.fullmatch(r'[a-zA-Z0-9_-]+',arg):
+            raise ValueError('配音参数格式不明确，请先在 Steam 中检查。')
+        yield a,b,arg.lower()
+
+def _options(value,lang):
+    if lang is not None and lang not in LANG_NAMES:
+        raise ValueError('不支持的配音语言。')
+    parts=list(_voice_parts(value))
+    if len(parts)==1 and parts[0][2]==lang and parts[0][2]:
+        return value
+    if not parts and lang is None:
+        return value
+    result=value
+    for a,b,_ in reversed(parts):
+        if a>0 and result[a-1].isspace():
+            a-=1
+        elif b<len(result) and result[b].isspace():
+            b+=1
+        result=result[:a]+result[b:]
+    if lang:
+        result+=(' ' if result and not result[-1].isspace() else '')+'+miles_language '+lang
+    return result
+
+def _apply_launch_option(raw,lang):
+    try:
+        entry=_apex(raw)
+        if not entry:
+            return raw,'','未找到 Steam 中 Apex 的配置段。'
+        a,b,old=entry
+        new=_options(old,lang)
+        if old==new:
+            return raw,old,None
+        if b is None:
+            nl='\r\n' if '\r\n' in raw else '\n'
+            indent=re.search(r'[ \t]*$',raw[:a])[0]
+            insert='\t' if raw[:a].rstrip(' \t').endswith('\n') else nl+indent+'\t'
+            out=raw[:a]+insert+'"LaunchOptions"\t\t"'+new+'"'+nl+indent+raw[a:]
+        else:
+            out=raw[:a]+new+raw[b:]
+        if extract_apex_launch_options(out)!=new:
+            raise ValueError('Steam 配置写入前校验失败。')
+        return out,old,None
+    except ValueError as e:
+        return raw,'',str(e)
 
 
-def _apply_launch_option(raw, lang):
-    """在 Steam localconfig.vdf 文本中，为 Apex 段落写入 +miles_language <lang>。
+def _current_path():
+    paths=_original_paths()
+    if not paths:
+        return ''
+    root=os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(paths[0]))))
+    users=os.path.join(root,'config','loginusers.vdf')
+    if not os.path.isfile(users):
+        if len(paths)==1:
+            return paths[0]
+        raise ValueError('无法确认最近登录的 Steam 账号，请登录后正常退出 Steam 再试。')
+    records={}
+    for stack,key,m in _vdf(_decode(_bytes(users))):
+        if len(stack)==2 and stack[0]=='users' and stack[1].isdigit() and key in ('mostrecent','timestamp'):
+            records.setdefault(stack[1],{})[key]=m[0].strip('"')
+    recent=[k for k,v in records.items() if v.get('mostrecent')=='1']
+    if not recent:
+        times={k:int(v['timestamp']) for k,v in records.items() if v.get('timestamp','').isdigit()}
+        if times:
+            recent=[k for k,t in times.items() if t==max(times.values())]
+    if len(recent)==1:
+        uid=str(int(recent[0]) & 0xffffffff)
+        for p in paths:
+            if os.path.basename(os.path.dirname(os.path.dirname(p)))==uid:
+                return p
+        raise ValueError('当前 Steam 账号没有本地配置，请先启动一次游戏。')
+    if len(paths)==1 and not records:
+        return paths[0]
+    raise ValueError('无法确定当前 Steam 配置，已取消写入。')
 
-    返回 (new_text, old_options, error)。纯函数，便于自检与离线验证。
-    """
-    m_app = None
-    for m in re.finditer(r'"1172470"', raw):
-        if "{" in raw[m.end():m.end() + 40]:
-            m_app = m
-            break
-    if not m_app:
-        return raw, "", "未在 Steam 配置中找到 Apex 的配置段落。"
-    seg_start = m_app.end()
-    window = raw[seg_start:seg_start + 3000]
-    m_lo = re.search(r'"LaunchOptions"\s+"([^"]*)"', window)
-    if not m_lo:
-        return raw, "", "Apex 段落中没有找到 LaunchOptions 字段（请先在 Steam 里设置一次启动项再试）。"
-    old = m_lo.group(1)
-    lang_words = ("japanese", "english", "mandarin", "korean", "french", "german", "spanish",
-                  "italian", "russian", "polish", "portuguese", "mexican", "tchinese")
-    parts = [t for t in old.split()
-             if t.lower() != "+miles_language" and t.lower() not in lang_words]
-    parts.append(f"+miles_language {lang}")
-    new = " ".join(parts)
-    new_raw = raw[:seg_start + m_lo.start(1)] + new + raw[seg_start + m_lo.end(1):]
-    return new_raw, old, ""
+def find_steam_localconfig():
+    try:
+        return _current_path()
+    except (OSError,ValueError):
+        return ''
 
+def _read_pinned_languages_detailed():
+    try:
+        path=_current_path()
+        if not path:
+            return set(),True
+        data=_bytes(path)
+        if _pin_cache.get('data') is data:
+            return _pin_cache['result']
+        text=extract_apex_launch_options(_decode(data))
+        if text is None:
+            return set(),False
+        result=({arg for _,_,arg in _voice_parts(text) if arg},True)
+        _pin_cache.update(data=data,result=result)
+        return result
+    except (ValueError,OSError):
+        return set(),False
+
+def _steam_change(lang):
+    path=_current_path()
+    if not path:
+        if lang is None and not find_steam_exe():
+            return None
+        raise ValueError('找不到 Steam 配置，无法确认启动项。')
+    old=_bytes(path,True)
+    new,_,error=_apply_launch_option(_decode(old),lang)
+    if error:
+        raise ValueError(error)
+    return path,old,_encode(new)
+
+def _steam_guard():
+    if is_steam_running():
+        raise OSError('请先从托盘完全退出 Steam，再重试。')
 
 def set_steam_launch_option(lang):
-    """把 +miles_language <lang> 写进 Steam 启动项（需完全退出 Steam）。
-
-    仅替换 Apex(1172470) 段落内 LaunchOptions 中的 miles_language 片段，其余参数保持不动。
-    返回 (ok, message)。
-    """
-    if is_steam_running():
-        return False, "请先完全退出 Steam（右下角托盘右键退出）再操作。"
-    path = find_steam_localconfig()
-    if not path:
-        return False, "未找到 Steam 的 localconfig.vdf。"
     try:
-        raw = open(path, "r", encoding="utf-8", errors="replace").read()
-    except OSError as e:
-        return False, f"读取 Steam 配置失败：{e}"
+        _steam_guard()
+        change=_steam_change(lang)
+        if not change:
+            return False,'未找到 Steam 配置。'
+        changed=_commit([change],_steam_guard)
+        return True,('已更新' if changed else '无需更改')+' Steam 启动项：'+(extract_apex_launch_options(_decode(change[2])) or '默认')
+    except (ValueError,OSError) as e:
+        return False,str(e)
 
-    new_raw, old, err = _apply_launch_option(raw, lang)
-    if err:
-        return False, err
+_cfg_line=re.compile(r'^[ \t]*miles_language(?=[ \t]|$)[^\r\n]*(?:\r\n|\n|\r|$)',re.M|re.I)
+def _cfg_change(path,lang):
+    old=_bytes(path,True)
+    raw=_decode(old)
+    bom='\ufeff' if raw.startswith('\ufeff') else ''
+    body=raw[len(bom):]
+    nl='\r\n' if '\r\n' in body else '\n'
+    line='miles_language "'+lang+'"' if lang else ''
+    found=False
+    def replace(m):
+        nonlocal found
+        row=m[0].rstrip('\r\n')
+        parts=re.fullmatch(r'([ \t]*)miles_language(?:[ \t]+(?:"[^"]*"|[a-zA-Z0-9_-]+))?([ \t]*(?://.*)?)',row,re.I)
+        if not parts:
+            raise ValueError('发现复合配音命令，已保留原文件，请手动检查。')
+        suffix=m[0][len(row):]
+        if found or not line:
+            return parts[1]+parts[2].lstrip()+suffix if parts[2].strip() else ''
+        found=True
+        return parts[1]+line+parts[2]+suffix
+    updated=_cfg_line.sub(replace,body)
+    if line and not found:
+        updated+=('' if not body or body.endswith(('\r','\n')) else nl)+line+nl
+    return path,old,_encode(bom+updated)
 
-    bak = path + CFG_BACKUP_SUFFIX
+def _game_guard():
+    if is_game_running():
+        raise OSError('请先完全退出 Apex。')
+
+def _profile_changes(path,lang):
+    if not path or not os.path.isfile(path):
+        raise ValueError('找不到 profile.cfg，请先确认路径。')
+    changes=[_cfg_change(path,lang)]
+    extra=settings_cfg_path()
+    if extra and os.path.isfile(extra) and not os.path.samefile(path,extra):
+        changes.append(_cfg_change(extra,lang))
+    return changes
+
+def set_miles_language(cfg_path,lang):
     try:
-        if not os.path.isfile(bak):
-            shutil.copy2(path, bak)
-        with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
-            f.write(new_raw)
-    except OSError as e:
-        return False, f"写入 Steam 配置失败：{e}"
-    new = extract_apex_launch_options(new_raw) or ""
-    return True, f"已写入 Steam 启动项：{new}\n（原配置备份于 {os.path.basename(bak)}）"
+        if lang not in LANG_NAMES:
+            raise ValueError('请选择有效语言。')
+        _game_guard()
+        changed=_commit(_profile_changes(cfg_path,lang),_game_guard)
+        return True,('已保存配音：' if changed else '配音已是：')+lang_display(lang)
+    except (OSError,ValueError) as e:
+        return False,str(e)
+
+def write_lang_to_settings_cfg(lang,path=None):
+    path=path or settings_cfg_path()
+    if path and os.path.isfile(path) and lang in LANG_NAMES:
+        _commit([_cfg_change(path,lang)],_game_guard)
+        return path
+
+def remove_miles_language(cfg_path):
+    try:
+        _game_guard()
+        changes=_profile_changes(cfg_path,None)
+        steam=_steam_change(None)
+        needs_steam=steam and steam[1]!=steam[2]
+        if needs_steam:
+            changes.append(steam)
+        def guard():
+            _game_guard()
+            if needs_steam:
+                _steam_guard()
+        guard()
+        changed=_commit(changes,guard)
+        return True,('已恢复默认' if changed else '当前已是默认')+'，配音跟随界面语言。'
+    except (OSError,ValueError) as e:
+        return False,'未能恢复默认。'+str(e)
 
 
 def lang_display(lang):
@@ -4398,7 +4625,7 @@ def lang_display(lang):
 
 # ---------------------------------------------------------------- 自检
 
-def selftest():
+def _basic_selftest():
     """无 GUI 逻辑自检：构造临时目录验证核心函数。"""
     import tempfile
     ok = True
@@ -4676,7 +4903,7 @@ class RoundedButton(tk.Canvas):
     }
 
     def __init__(self, master, text="", command=None, kind="secondary", scale=1.0,
-                 height=28, padding_x=16, state="normal", font_size=10):
+                 height=31, padding_x=16, state="normal", font_size=10):
         self.scale = scale
         h = max(22, int(height * scale))
         self._kind = kind if kind in self.KINDS else "secondary"
@@ -4706,6 +4933,16 @@ class RoundedButton(tk.Canvas):
         self.bind("<Enter>", lambda e: self._set_hover(True))
         self.bind("<Leave>", lambda e: self._set_hover(False))
         self.bind("<Configure>", lambda e: self._draw())   # 网格拉伸/首次映射时按实际尺寸重绘
+        self.configure(takefocus=1)
+        self.bind('<FocusIn>',lambda e:self._draw(),add='+')
+        self.bind('<FocusOut>',lambda e:self._draw(),add='+')
+        def activate(event):
+            if self._state=='normal':
+                self.invoke()
+            return 'break'
+        for key in ('<Return>','<space>'):
+            self.bind(key,activate)
+        self._draw()
 
     # ---- 状态 ----
     def _set_hover(self, on):
@@ -4787,6 +5024,14 @@ class RoundedButton(tk.Canvas):
             smooth=True, splinesteps=24, fill=bg, outline=bg)
         self.create_text(w // 2, h // 2, text=self._text, fill=fg,
                          font=self._font, justify="center")
+        enabled=self._state=='normal'
+        tk.Canvas.configure(self,cursor='hand2' if enabled else 'arrow',takefocus=int(enabled))
+        if enabled and self.focus_get() is self:
+            ids=self.find_all()
+            if ids:
+                self.itemconfigure(ids[0],outline='#64abff',width=max(2,round(2*self.scale)))
+        if enabled and self._pressed:
+            self.move('all',0,1)
 
 
 class SquareCheckbox(tk.Canvas):
@@ -5042,6 +5287,121 @@ class RoundedFrame(tk.Frame):
 
 # ---------------------------------------------------------------- GUI
 
+def _mci(command):
+    text=ctypes.create_unicode_buffer(512)
+    api=ctypes.windll.winmm
+    code=api.mciSendStringW(command,text,len(text),None)
+    if code:
+        api.mciGetErrorStringW(code,text,len(text))
+        raise OSError(text.value or '音频设备不可用')
+    return text.value
+
+class _Player:
+    def __init__(self,app):
+        self.app=app
+        self.root=app.root
+        self.paths={}
+        self.path=os.path.join(os.path.dirname(CONFIG_PATH),'preview.json')
+        self.after_id=None
+        self.playing=False
+        self.popup=tk.Menu(self.root,tearoff=False)
+        try:
+            data=json.loads(_decode(_bytes(self.path)))
+            self.paths={k:v for k,v in data.items() if k in LANG_NAMES and isinstance(v,str)}
+        except (OSError,ValueError,AttributeError):
+            pass
+        self.button=RoundedButton(app.btn_switch.master,text='语音试听',scale=app.scale,command=self.toggle)
+        self.button._colors=dict(self.button._colors,bg='#e8f2ff',fg='#0067ce',hover='#dcecff',press='#c9e1ff')
+        self.button._draw()
+        self.button.bind('<Button-3>',self.menu)
+        self.button.bind('<Shift-F10>',self.menu)
+        app.tree.bind('<<TreeviewSelect>>',self.selected,add='+')
+        self.root.bind('<Escape>',lambda e:self.stop(),add='+')
+        self.root.bind('<Destroy>',self.destroy,add='+')
+        self.selected()
+    def destroy(self,e):
+        if e.widget is self.root:
+            self.stop(False)
+    def language(self):
+        sel=self.app.tree.selection()
+        return sel[0] if sel and sel[0] in LANG_NAMES else None
+    def selected(self,e=None):
+        self.stop()
+        self.button.configure(state='normal' if self.language() else 'disabled')
+    def menu(self,e):
+        lang=self.language()
+        if not lang:
+            return
+        m=self.popup
+        m.delete(0,'end')
+        m.add_command(label='为'+lang_display(lang)+'选择本地录音…',command=lambda:self.choose(lang))
+        m.add_command(label='恢复合成示例',state='normal' if lang in self.paths else 'disabled',command=lambda:self.set_path(lang,None))
+        try:
+            m.tk_popup(self.button.winfo_rootx(),self.button.winfo_rooty()+self.button.winfo_height())
+        finally:
+            m.grab_release()
+        return 'break'
+    def choose(self,lang):
+        self.stop()
+        path=filedialog.askopenfilename(parent=self.root,title='选择本地试听录音',filetypes=[('音频','*.wav')])
+        if path:
+            self.set_path(lang,path)
+    def set_path(self,lang,path):
+        self.stop()
+        cfg=dict(self.paths)
+        if path:
+            cfg[lang]=path
+        else:
+            cfg.pop(lang,None)
+        try:
+            new=json.dumps(cfg,ensure_ascii=False,indent=2).encode()
+            old=_bytes(self.path,True) if os.path.isfile(self.path) else None
+            if new!=old:
+                _replace(self.path,new,old)
+            self.paths=cfg
+            self.toggle()
+        except OSError as e:
+            messagebox.showwarning(APP_TITLE,str(e),parent=self.root)
+    def stop(self,paint=True):
+        if self.after_id:
+            self.root.after_cancel(self.after_id)
+            self.after_id=None
+        if self.playing:
+            self.playing=False
+            try:
+                _mci('close avsPreview')
+            except OSError:
+                pass
+            if paint:
+                self.button._text='语音试听'
+                self.button._draw()
+    def toggle(self):
+        if self.playing:
+            self.stop()
+            return
+        lang=self.language()
+        if not lang:
+            return
+        custom=self.paths.get(lang)
+        path=os.path.normpath(custom or os.path.join(getattr(sys,"_MEIPASS",SCRIPT_DIR),'samples',lang+'.wav'))
+        try:
+            ext=os.path.splitext(path)[1].lower()
+            if ext != '.wav' or '"' in path or not os.path.isfile(path):
+                raise OSError('找不到试听文件，请右键「语音试听」重新选择。')
+            kind='waveaudio'
+            _mci('open "'+path+'" type '+kind+' alias avsPreview')
+            self.playing=True
+            ms=max(1,min(15000,int(_mci('status avsPreview length'))))
+            _mci('play avsPreview from 0 to '+str(ms))
+            self.button._text='停止试听'
+            self.button._draw()
+            self.after_id=self.root.after(ms+80,self.stop)
+            self.app._log('试听 · '+lang_display(lang)+('  /  本地录音' if custom else '  /  合成示例，非游戏原声'))
+        except (ValueError,OSError) as e:
+            self.stop()
+            messagebox.showwarning(APP_TITLE,'试听失败：'+str(e),parent=self.root)
+
+
 class App:
     def __init__(self, root, scale=1.0):
         self.root = root
@@ -5163,6 +5523,19 @@ class App:
         # 防伪自检（启动即校验）：标记被抹改的程序会在此提示非官方版本
         if not verify_anti_fake():
             self._log("⚠ 防伪标记校验失败：这可能不是官方版本（官方作者：北冥若曦 · 蝶梦影）")
+        self.preview=_Player(self)
+        host=self.btn_switch.master
+        buttons=list(host.pack_slaves())
+        buttons.insert(1,self.preview.button)
+        for button in buttons:
+            button.pack_forget()
+        for i,button in enumerate(buttons):
+            host.columnconfigure(i,weight=1,uniform='actions')
+            button.configure(width=button._font.measure(button._text)+int(22*self.scale))
+            gap=round(7*self.scale)
+            left=round(gap*i/(len(buttons)-1))
+            button.grid(row=0,column=i,padx=(left,gap-left),sticky='ew')
+        self._log('选中语言后点「语音试听」播放合成示例。右键可换成本地 WAV 录音。')
 
     def _set_modal_lock(self, locked):
         """二级窗口打开期间锁定主窗口：禁止拖动/点击/缩放，关闭后自动恢复。
@@ -5331,6 +5704,10 @@ class App:
 
     def on_apply_voice(self):
         """一键：① 切换配音（写配置文件）→ ② 弹窗引导写入 Steam 启动项。"""
+        if is_game_running():
+            messagebox.showwarning(APP_TITLE,'请先完全退出 Apex 再切换配音。',parent=self.root)
+            return
+        self.preview.stop()
         sel = self.tree.selection()
         if not sel:
             messagebox.showinfo(APP_TITLE, "请先在列表中选中一个语言。")
@@ -6095,6 +6472,154 @@ class GuideDialog(tk.Toplevel):
             self.geometry(f"+{max(0, x)}+{max(0, y)}")
         except tk.TclError:
             pass
+
+
+"""Run inside avs module namespace, using temporary paths only."""
+def regression():
+    import tempfile
+    checks=[]
+    def check(label,result):
+        if not result:
+            raise AssertionError(label)
+        checks.append(label)
+    def scoped(options):
+        return '"UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { "1172470" { '+options+' } "777" { "LaunchOptions" "-keep" } } } } } }'
+    def field(text):
+        return '"LaunchOptions" "'+text+'"'
+    def change(text,lang='japanese'):
+        out,_,err=_apply_launch_option(text,lang)
+        assert not err,err
+        return out
+    missing=scoped('"Playtime" "3"')
+    check('read within Apex only',extract_apex_launch_options(missing)=='')
+    check('new field scoped',change(missing).endswith('"777" { "LaunchOptions" "-keep" } } } } } }'))
+    check('no field on reset',change(missing,None)==missing)
+    check('no partial read',extract_apex_launch_options(missing[:-1]) is None)
+    check('no partial write',bool(_apply_launch_option(missing[:-1],'english')[2]))
+    check('comment',extract_apex_launch_options(scoped('// "LaunchOptions" "-fake"\n'+field('real')))=='real')
+    check('nested',extract_apex_launch_options(scoped('"Other" {'+field('x')+'} '+field('y')))=='y')
+    check('long entry',extract_apex_launch_options(scoped('"x" "'+'a'*7000+'" '+field('long')))=='long')
+    check('brace string',extract_apex_launch_options(scoped('"x" "}}{" '+field('ok')))=='ok')
+    check('unrelated section',extract_apex_launch_options('"Other" {"1172470" {'+field('fake')+'}}') is None)
+    check('duplicate section',bool(_apply_launch_option(missing+missing,'japanese')[2]))
+    check('duplicate field',bool(_apply_launch_option(scoped(field('a')+' '+field('b')),'japanese')[2]))
+    check('invalid language',bool(_apply_launch_option(missing,'bogus')[2]))
+    s=r'-novid +exec \"my files\\a.cfg\" +fps_max 159'
+    raw=scoped(field(s))
+    check('round trip quoted args',change(change(raw),None)==raw)
+    check('idempotent',change(change(raw))==change(raw))
+    check('keep plain words',_options('english -flag japanese',None)=='english -flag japanese')
+    check('nested quoted option',_options(r'+exec \"x +miles_language japanese\"',None)==r'+exec \"x +miles_language japanese\"')
+    check('repeat',_options('+miles_language english -a +MILES_LANGUAGE german','japanese')=='-a +miles_language japanese')
+    check('quoted',_options(r'+miles_language \"japanese\" -a',None)=='-a')
+    check('equal sign',_options('-a +miles_language=english',None)=='-a')
+    check('no value',_options('+miles_language +fps_max 90',None)=='+fps_max 90')
+    check('other key',_options('+miles_language_extra X',None)=='+miles_language_extra X')
+    check('empty field',extract_apex_launch_options(change(scoped(field(''))))=='+miles_language japanese')
+    check('preserve BOM',change('\ufeff'+raw).startswith('\ufeff'))
+    check('malformed cfg',bool(_apply_launch_option(scoped('"LaunchOptions" { }'),'english')[2]))
+    g=globals()
+    keys=('settings_cfg_path','_original_paths','is_steam_running','is_game_running','_replace','CONFIG_PATH','find_steam_exe')
+    saved={k:g[k] for k in keys}
+    def write(path,data):
+        with open(path,'wb') as f:
+            f.write(data)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            profile=os.path.join(d,'profile.cfg')
+            settings=os.path.join(d,'settings.cfg')
+            vdf=os.path.join(d,'userdata','1','config','localconfig.vdf')
+            os.makedirs(os.path.dirname(vdf))
+            g.update(settings_cfg_path=lambda:settings,_original_paths=lambda:[vdf],
+                     is_game_running=lambda:False,is_steam_running=lambda:False,
+                     CONFIG_PATH=os.path.join(d,'config.json'),find_steam_exe=lambda:'fake')
+            initial=b'\xef\xbb\xbfmiles_language "english"\r\nother "\xff"\r\nmiles_language "japanese"\r\n'
+            original2=b'bind "x" "test"\nmiles_language "german" // user\n'
+            write(profile,initial)
+            write(settings,original2)
+            write(vdf,_encode(change(raw)))
+            check('set',set_miles_language(profile,'mandarin')[0])
+            check('cfg preserved',_bytes(profile)==b'\xef\xbb\xbfmiles_language "mandarin"\r\nother "\xff"\r\n')
+            check('comment preserved',b'// user' in _bytes(settings))
+            check('first backup',_bytes(profile+CFG_BACKUP_SUFFIX)==initial)
+            stamp=_signature(profile)
+            check('no rewrite',set_miles_language(profile,'mandarin')[0] and _signature(profile)==stamp)
+            paths=(profile,settings,vdf)
+            before=[_bytes(p) for p in paths]
+            g['is_steam_running']=lambda:True
+            check('running Steam blocks reset',not remove_miles_language(profile)[0] and [_bytes(p,True) for p in paths]==before)
+            g['is_steam_running']=lambda:False
+            g['is_game_running']=lambda:True
+            check('game running',not set_miles_language(profile,'english')[0] and not remove_miles_language(profile)[0])
+            g['is_game_running']=lambda:False
+            def fail(p,data,old):
+                if p==vdf:
+                    raise OSError('simulated disk error')
+                saved['_replace'](p,data,old)
+            g['_replace']=fail
+            check('write error',not remove_miles_language(profile)[0])
+            check('rollback',[_bytes(p,True) for p in paths]==before)
+            g['_replace']=saved['_replace']
+            check('reset',remove_miles_language(profile)[0])
+            check('reset all',all(b'miles_language' not in _bytes(path) for path in paths))
+            check('other args intact',_bytes(vdf)==_encode(raw))
+            check('retain original backup',_bytes(profile+CFG_BACKUP_SUFFIX)==initial)
+            check('retain previous',_bytes(profile+CFG_BACKUP_SUFFIX+'.prev')==before[0])
+            check('set Steam',set_steam_launch_option('japanese')[0])
+            check('read pin',_read_pinned_languages_detailed()==({'japanese'},True))
+            stamp=_signature(vdf)
+            check('no Steam rewrite',set_steam_launch_option('japanese')[0] and _signature(vdf)==stamp)
+            save_app_config({'test':'中文'})
+            stamp=_signature(CONFIG_PATH)
+            save_app_config({'test':'中文'})
+            check('settings no rewrite',stamp==_signature(CONFIG_PATH))
+            pending=_cfg_change(profile,'english')
+            write(profile,b'external edit\n')
+            try:
+                _commit([pending])
+                raise AssertionError('conflict')
+            except OSError:
+                check('concurrent edit',_bytes(profile,True)==b'external edit\n')
+            os.chmod(profile,stat.S_IREAD)
+            try:
+                check('read-only',set_miles_language(profile,'english')[0] and not os.access(profile,os.W_OK))
+            finally:
+                os.chmod(profile,stat.S_IWRITE)
+            check('temp cleanup',not any(n.startswith('.apexvoice-') for _,_,files in os.walk(d) for n in files))
+            write(profile,b'miles_language "english";other_command\n')
+            check('compound command',not set_miles_language(profile,'mandarin')[0])
+            extra=os.path.join(d,'userdata','2','config','localconfig.vdf')
+            os.makedirs(os.path.dirname(extra))
+            write(extra,_encode(raw))
+            g['_original_paths']=lambda:[extra,vdf]
+            check('ambiguous Steam',not set_steam_launch_option('english')[0])
+            os.makedirs(os.path.join(d,'config'))
+            login=os.path.join(d,'config','loginusers.vdf')
+            write(login,b'"users" {"76561197960265729" {"Timestamp" "23"} "76561197960265730" {"Timestamp" "21"}}')
+            check('latest login',_current_path()==vdf)
+            write(login,b'"users" {"76561197960265729" {"Timestamp" "23"} "76561197960265730" {"MostRecent" "1"}}')
+            check('most recent',_current_path()==extra)
+    finally:
+        g.update(saved)
+        _snapshots.clear()
+        _pin_cache.clear()
+    print('REGRESSION PASSED',len(checks))
+    return True
+
+
+
+def selftest():
+    # Original self-test uses application globals; keep all test writes off the user's profile.
+    names=('settings_cfg_path','_steam_change','is_game_running','is_steam_running','_original_paths','find_steam_exe')
+    saved={k:globals()[k] for k in names}
+    try:
+        globals().update(settings_cfg_path=lambda:'',_steam_change=lambda lang:None,
+                         is_game_running=lambda:False,is_steam_running=lambda:False,
+                         _original_paths=lambda:[],find_steam_exe=lambda:'')
+        passed=_basic_selftest()
+    finally:
+        globals().update(saved)
+    return passed and regression()
 
 
 def main():
