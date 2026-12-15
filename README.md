@@ -1,28 +1,46 @@
-# Apex 语音切换器
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/cover-dark.png">
+  <img src="docs/cover.png" width="100%" alt="Apex 语音切换器 · 保留中文界面，自由切换游戏配音">
+</picture>
 
-保留中文界面，单独切换《Apex Legends》的日语、英语或普通话配音。适用于 **Windows 10 / 11（64 位）上的 Steam 版**。EA App 版未经验证。
+<p align="center">
+  <a href="https://github.com/BEIMINGruoxi/apex-voice-switcher/releases/download/v1.14.0/ApexVoiceSwitcher-v1.14.0.exe"><img src="docs/download.png" width="152" alt="下载 Windows 版 EXE"></a>
+  &nbsp;
+  <a href="https://github.com/BEIMINGruoxi/apex-voice-switcher/raw/refs/heads/main/docs/Apex语音切换器_上手教程.docx"><img src="docs/manual.png" width="152" alt="下载 Word 图文教程"></a>
+</p>
 
-**[下载 v1.14.0 单文件 EXE](https://github.com/BEIMINGruoxi/apex-voice-switcher/releases/download/v1.14.0/ApexVoiceSwitcher-v1.14.0.exe)**　·　[全部版本](https://github.com/BEIMINGruoxi/apex-voice-switcher/releases)　·　[下载 Word 图文教程](https://github.com/BEIMINGruoxi/apex-voice-switcher/raw/refs/heads/main/docs/Apex语音切换器_上手教程.docx)　·　[反馈问题](https://github.com/BEIMINGruoxi/apex-voice-switcher/issues)
+<p align="center">
+  <a href="https://github.com/BEIMINGruoxi/apex-voice-switcher/releases/tag/v1.14.0"><strong>v1.14.0</strong></a>　·　Windows 10 / 11 x64　·　Steam 版　·　单文件免安装
+</p>
 
-下载后直接运行，无需安装 Python。工具不附带游戏语音包，首次使用一种语言时需先通过 Steam 下载。v1.14.0 已移除语音试听，主界面右上角的「使用指南」可用 **F1** 打开，按 **Esc** 关闭。
+<p align="center">
+  <a href="#快速上手">快速上手</a> &nbsp;·&nbsp; <a href="#语音包管理">语音包管理</a> &nbsp;·&nbsp; <a href="#固定配音">固定配音</a> &nbsp;·&nbsp; <a href="#常见问题">常见问题</a>
+</p>
 
-## 先看你想怎么用
+## 快速上手
 
-请先完全退出 Apex。游戏在启动时读取配音设置，已在运行的游戏不会立即换声。
+**想保留中文菜单，听日语配音？** 先完全退出 Apex，打开切换器，在「游戏配音」里选中日语。换成英语或普通话时，步骤相同。
 
-| 你的目标 | 操作 | 如何确认 |
-| --- | --- | --- |
-| 只在这次启动时换配音 | 选中标为「已安装」的语言，点**「启动游戏」** | 日志显示已附带配音参数。不会改写固定启动项 |
-| 以后从 Steam 库启动也用这个配音 | 选中语言，点**「切换配音」**，按提示完成写入 | 右侧 Steam 启动项显示绿色「与当前一致」 |
-| 让配音重新跟随界面语言 | 完全退出 Apex 和 Steam，点**「恢复默认」** | 当前配音跟随界面语言，Steam 启动项显示「未固定」 |
+| 使用场景 | 点击按钮 | 结果 |
+| :--- | :--- | :--- |
+| 只换这一次 | **启动游戏** | 本次启动带上所选配音，保留原来的 Steam 启动项 |
+| 以后从 Steam 库启动也生效 | **切换配音** | 按提示保存设置，确认右侧显示绿色「与当前一致」 |
+| 配音跟随界面语言 | **恢复默认** | 先退出 Steam 再操作。清除固定配音，保留语音包和备份 |
 
-![主界面示例。目录设置在上方，游戏配音和操作按钮在中间，操作日志在下方。](docs/main-window.png)
+<p align="center">
+  <img src="docs/main-window.png" width="760" alt="主界面示例。上方检查目录，中间选择配音，下方查看操作日志。日语已安装，韩语仅有备份。">
+</p>
 
-**选中一行只是选定目标语言。** 上图中，日语已安装，选中后可以直接启动。韩语显示「仅有备份」，要先点「切换配音」并确认恢复。列表里没有目标语言时，请按下面的步骤下载。
+> [!TIP]
+> **已安装**的语言可以直接启动。**仅有备份**的语言需先点「切换配音」并确认恢复。只选中一行不会更改设置。
 
-## 第一次用中文界面听日语配音
+在切换器中按 <kbd>F1</kbd> 打开[使用指南](docs/quick-guide.png)，按 <kbd>Esc</kbd> 关闭。
 
-如果日语已经显示「已安装」，可以跳过本节。其他语言的准备方法相同。
+<sub>下载 EXE 即可运行，无需安装 Python。适用于 Steam 版，EA App 版未经验证。</sub>
+
+## 语音包管理
+
+工具不附带游戏语音包。**如果日语已经安装，可以跳过本节。** 第一次下载时，记得先备份日语包，再把界面切回中文。
 
 1. **确认目录。** 点「自动检测 / 刷新」。游戏目录应包含 `audio\ship`，配置文件应指向 `profile.cfg`。把备份目录放在游戏安装目录之外，并预留足够空间。
 2. **下载日语。** 在 Steam 库右键 Apex Legends，打开「属性」，在语言设置中选择日语。等待下载完成，回到工具点「自动检测 / 刷新」。
@@ -30,39 +48,86 @@
 4. **恢复中文界面。** 在 Steam 把游戏语言改回简体中文，等下载或更新结束，再刷新工具。若日语显示「仅有备份」，选中它，点「切换配音」并确认恢复。工具会把文件复制回游戏目录，再继续切换。
 
 <details>
-<summary>查看备份窗口示例</summary>
+<summary><strong>查看备份窗口示例</strong></summary>
 
-![只勾选日语，确认备份位置后点击开始备份。](docs/backup.png)
+<p align="center">
+  <img src="docs/backup.png" width="570" alt="只勾选日语，确认备份位置后点击开始备份。">
+</p>
 
 </details>
 
-## 固定配音时如何完成第二步
+## 固定配音
 
-「切换配音」先保存游戏配置，再更新 Steam 中 Apex 的启动项。**日志里的「第一步完成」只表示游戏配置已保存。**
+「切换配音」先保存游戏配置，再更新 Steam 中 Apex 的启动项。看到「第一步完成」后，请继续核对右侧的 **Steam 启动项**。
 
 - **Steam 已完全退出**时，工具会自动尝试写入。看到绿色「与当前一致」后，再从 Steam 库启动游戏。
 - **Steam 仍在运行**时，右键 Windows 系统托盘中的 Steam 图标，选择退出。仅关闭 Steam 主窗口可能仍会留在后台。等弹窗显示「Steam 已退出」，检查预览并点「立即写入」。
 - **点了「稍后再说」**时，第一步保留，原来的 Steam 启动项可能仍然生效。稍后完全退出 Steam，重新选中语言，再点「切换配音」。
 
-![第二步弹窗。确认 Steam 已退出，核对启动项预览，点击立即写入。](docs/steam.png)
+<details>
+<summary><strong>查看 Steam 启动项写入示例</strong></summary>
+
+<p align="center">
+  <img src="docs/steam.png" width="500" alt="确认 Steam 已退出，核对启动项预览，点击立即写入。">
+</p>
 
 图中的 `-novid +fps_max 159` 是示例里已有的参数，不需要照抄。日语对应的配音参数是 `+miles_language japanese`。
 
-## 遇到问题先看操作日志
+</details>
 
-| 看到的现象 | 下一步 |
-| --- | --- |
-| 列表为空或找不到语言 | 检查游戏目录。可选择 Apex 根目录、`audio` 或 `audio\ship`。若只有某个语言缺失，检查备份目录或通过 Steam 下载 |
-| 找不到 `profile.cfg` | 先运行一次 Apex 并正常退出，再刷新。仍未找到时，在「配置文件」一行点「浏览」，手动选择下文列出的文件 |
-| 启动项显示红色「≠」 | Steam 固定的语言与本地配置不同。完全退出 Apex 和 Steam，重新选择目标语言并点「切换配音」 |
-| 日志显示「未附带配音参数」 | 确认已选中已安装的语言。若日志显示通过 `steam://` 启动，工具未找到 Steam 可执行文件，可改用「切换配音」完成固定设置 |
-| 「新备份 0 个」 | 先看「跳过」和「失败」。备份目录已有同名、同大小的文件时会跳过。若有失败，按日志检查空间、目录和写入权限 |
-| 无法确定 Steam 账号或读取启动项 | 用目标账号登录 Steam，启动一次 Apex，再依次正常退出游戏和 Steam。重试前确认日志中的提示已解决 |
-| 更新后缺少声音或提示 `CSOM_MilesAsync_openOrFindFile` | 先恢复默认，在 Steam 验证游戏文件完整性。若仅旧备份出错，重新下载对应语言，选一个空的备份目录重新备份 |
-| 配音为空或想撤销切换 | 完全退出游戏和 Steam，再点「恢复默认」。已有语音包和备份会保留 |
+## 常见问题
+
+先查看主界面底部最新的「操作日志」，再展开对应问题。
 
 <details>
-<summary>配置文件、备份和手动还原</summary>
+<summary><strong>目录和文件　·　列表为空、找不到 profile.cfg</strong></summary>
+
+**列表为空或找不到语言**
+
+检查游戏目录。可选择 Apex 根目录、`audio` 或 `audio\ship`。若只有某个语言缺失，检查备份目录或通过 Steam 下载。
+
+**找不到 `profile.cfg`**
+
+先运行一次 Apex 并正常退出，再刷新。仍未找到时，在「配置文件」一行点「浏览」，手动选择下文列出的文件。
+
+</details>
+
+<details>
+<summary><strong>启动和配音　·　配音没有变化、启动项不一致</strong></summary>
+
+**启动项显示红色「≠」**
+
+Steam 固定的语言与本地配置不同。完全退出 Apex 和 Steam，重新选择目标语言并点「切换配音」。
+
+**日志显示「未附带配音参数」**
+
+确认已选中已安装的语言。若日志显示通过 `steam://` 启动，工具未找到 Steam 可执行文件，可改用「切换配音」完成固定设置。
+
+**无法确定 Steam 账号或读取启动项**
+
+用目标账号登录 Steam，启动一次 Apex，再依次正常退出游戏和 Steam。重试前确认日志中的提示已解决。
+
+</details>
+
+<details>
+<summary><strong>备份和恢复　·　新备份 0 个、更新后没有声音</strong></summary>
+
+**「新备份 0 个」**
+
+先看「跳过」和「失败」。备份目录已有同名、同大小的文件时会跳过。若有失败，按日志检查空间、目录和写入权限。
+
+**更新后缺少声音或提示 `CSOM_MilesAsync_openOrFindFile`**
+
+先恢复默认，在 Steam 验证游戏文件完整性。若仅旧备份出错，重新下载对应语言，选一个空的备份目录重新备份。
+
+**配音为空或想撤销切换**
+
+完全退出游戏和 Steam，再点「恢复默认」。已有语音包和备份会保留。
+
+</details>
+
+<details>
+<summary><strong>配置文件　·　备份位置与手动还原</strong></summary>
 
 | 文件 | 作用 |
 | --- | --- |
@@ -81,7 +146,7 @@
 </details>
 
 <details>
-<summary>开发者使用的构建、自检与发布命令</summary>
+<summary><strong>开发者　·　构建、自检与发布</strong></summary>
 
 在 Windows 上使用 Python 3.12，在仓库根目录运行以下命令。
 
@@ -99,10 +164,12 @@ python -m PyInstaller "Apex语音切换器.spec" --noconfirm
 
 </details>
 
-## 作者与使用范围
+## 关于项目
 
-北冥若曦（蝶梦影） · [反馈邮箱](mailto:beimingruoxi@foxmail.com) · [程序内使用指南截图](docs/quick-guide.png)
+**北冥若曦（蝶梦影）**　·　[全部版本](https://github.com/BEIMINGruoxi/apex-voice-switcher/releases)　·　[提交问题](https://github.com/BEIMINGruoxi/apex-voice-switcher/issues)　·　[邮件反馈](mailto:beimingruoxi@foxmail.com)
 
-本项目为非官方社区工具，与 Electronic Arts、Respawn Entertainment 无隶属或合作关系。工具会修改本地配置和 Steam 启动项，恢复语音包时会复制文件到游戏目录。游戏更新可能影响兼容性，使用前请保留备份。作者不提供适用性或账号安全保证。
+反馈时请附版本号、操作步骤和相关日志，并遮盖账号及个人路径。
 
-代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。仅限非商业用途，转载和分发请保留作者署名与许可证。反馈时请附版本号、操作步骤和相关日志，注意遮盖账号及个人路径。
+本项目是非官方社区工具，与 Electronic Arts、Respawn Entertainment 无隶属或合作关系。工具会修改本地配置和 Steam 启动项，恢复语音包时会复制文件到游戏目录。游戏更新可能影响兼容性，使用前请保留备份。作者不提供适用性或账号安全保证。
+
+<sub>采用 <a href="LICENSE">PolyForm Noncommercial License 1.0.0</a>，仅限非商业用途。转载和分发请保留作者署名与许可证。</sub>
