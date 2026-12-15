@@ -4,13 +4,13 @@
 </picture>
 
 <p align="center">
-  <a href="https://github.com/BEIMINGruoxi/apex-voice-switcher/releases/download/v1.14.0/ApexVoiceSwitcher-v1.14.0.exe"><img src="docs/download.png" width="152" alt="下载 Windows 版 EXE"></a>
+  <a href="https://github.com/BEIMINGruoxi/apex-voice-switcher/releases/download/v1.15.0/ApexVoiceSwitcher-v1.15.0.exe"><img src="docs/download.png" width="152" alt="下载 Windows 版 EXE"></a>
   &nbsp;
   <a href="https://github.com/BEIMINGruoxi/apex-voice-switcher/raw/refs/heads/main/docs/Apex语音切换器_上手教程.docx"><img src="docs/manual.png" width="152" alt="下载 Word 图文教程"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/BEIMINGruoxi/apex-voice-switcher/releases/tag/v1.14.0"><strong>v1.14.0</strong></a>　·　Windows 10 / 11 x64　·　Steam 版　·　单文件免安装
+  <a href="https://github.com/BEIMINGruoxi/apex-voice-switcher/releases/tag/v1.15.0"><strong>v1.15.0</strong></a>　·　Windows 10 / 11 x64　·　Steam 版　·　单文件免安装
 </p>
 
 <p align="center">
@@ -18,6 +18,10 @@
 </p>
 
 ## 快速上手
+
+**新版启动动画**　蓝白声波散开后，碎片会在约 1 秒内拼成主界面。单击窗口或按 <kbd>Esc</kbd> 可跳过，按 <kbd>F1</kbd> 可直接打开使用指南。关闭 Windows 动画效果或使用 <code>--no-animation</code> 启动即可免动画打开。
+
+<sub>下方截图和 Word 教程沿用 1.14 版，配音操作步骤不变。</sub>
 
 **想保留中文菜单，听日语配音？** 先完全退出 Apex，打开切换器，在「游戏配音」里选中日语。换成英语或普通话时，步骤相同。
 
@@ -152,6 +156,7 @@ Steam 固定的语言与本地配置不同。完全退出 Apex 和 Steam，重�
 
 ```powershell
 python -m pip install pyinstaller
+python -X utf8 test_startup_animation.py -v
 python -X utf8 apex_voice_switcher.py --selftest
 python -m PyInstaller "Apex语音切换器.spec" --noconfirm
 ```
