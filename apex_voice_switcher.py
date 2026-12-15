@@ -3706,7 +3706,7 @@ def verify_anti_fake():
 
 APP_TITLE = "Apex 语音切换器"
 APP_NAME = "ApexVoiceSwitcher"
-APP_VERSION = "1.14.0"
+APP_VERSION = "1.15.0"
 FEEDBACK_EMAIL = "beimingruoxi@foxmail.com"   # 反馈邮箱：使用问题与建议
 STEAM_APPID = "1172470"
 
@@ -4866,6 +4866,7 @@ def animations_enabled():
 def fade_in(root, duration_ms=180):
     """窗口淡入（ease-out cubic，180ms）：一次性、可被打断不留残影；减弱动效时直接显示。"""
     if not animations_enabled():
+        root.attributes("-alpha", 1.0)
         return
     try:
         root.attributes("-alpha", 0.0)
@@ -6553,6 +6554,26 @@ def selftest():
     return passed and regression()
 
 
+def _prepare_startup(root):
+    """在第一次布局前隐藏窗口，避免完整界面在碎片动画前闪现。"""
+    if sys.platform != "win32" or "--no-animation" in sys.argv or not animations_enabled():
+        return False
+    try:
+        root.attributes("-alpha", 0.0)
+        return True
+    except tk.TclError:
+        return False
+
+
+def _show_startup(root):
+    try:
+        from startup_animation import play
+        play(root, fade_in)
+    except Exception:
+        # 可选的图形模块缺失或初始化失败时，仍保证主界面可用。
+        root.attributes("-alpha", 1.0)
+
+
 def main():
     if "--selftest" in sys.argv:
         sys.exit(0 if selftest() else 1)
@@ -6561,12 +6582,15 @@ def main():
         return
     enable_dpi_awareness()  # 必须在创建 Tk 之前调用
     root = tk.Tk()
+    animate = _prepare_startup(root)
     root.configure(background=WIN_BG)
     scale = system_scaling()
     apply_tk_scaling(root, scale)
     setup_styles(scale)
     App(root, scale)
-    fade_in(root)          # 180ms 淡入（系统关闭动画/减弱动效时自动跳过）
+    if animate:
+        # 等待首批 Configure / Paint 事件完成，包含按钮、日志与署名。
+        root.after(16, _show_startup, root)
     root.mainloop()
 
 
